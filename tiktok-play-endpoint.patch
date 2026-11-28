@@ -41,7 +41,7 @@ index 63f1095..731963c 100644
 +  // the filter is stable.
 +  const isPlayEndpoint = (url: string) => {
 +    try {
-+      const parsed = new URLhurl);
++      const parsed = new URL(url);
 +      return parsed.hostname === 'www.tiktok.com' && parsed.pathname.startsWith('/aweme/v1/play/');
 +    } catch {
 +      return false;
