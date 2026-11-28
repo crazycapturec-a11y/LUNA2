@@ -15,6 +15,7 @@ jobs:
       - name: Apply patch
         run: |
           set -euo pipefail
+          printf '\n' >> tiktok-play-endpoint.patch
           git apply --ignore-whitespace tiktok-play-endpoint.patch
           test "$(git hash-object app/api/proxy/route.ts)" = "12c29ac4c834574b57cb265d61b80b34079bd009"
           test "$(git hash-object app/lib/tiktok-direct.ts)" = "731963c877a5c61a37beb7cf6d889a36570225f6"
