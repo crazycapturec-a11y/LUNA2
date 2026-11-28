@@ -63,6 +63,35 @@ test('follows the play endpoint redirect to the CDN edge', async (t) => {
   assert.equal(await response.text(), 'video bytes');
 });
 
+const pageWithMusic = (music) =>
+  `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify({
+    __DEFAULT_SCOPE__: {
+      'webapp.video-detail': {
+        itemInfo: {
+          itemStruct: {
+            id: '123456789',
+            video: { playAddr: 'https://v.tiktokcdn.com/v.mp4' },
+            music: { playUrl: music },
+          },
+        },
+      },
+    },
+  })}</script>`;
+
+test('ignores a \u201cmusic\u201d URL that is really the sound\u2019s MP4 rendition', async (t) => {
+  const bad = 'https://v16-ies-music.tiktokcdn-us.com/x/?mime_type=video_mp4';
+  t.mock.method(globalThis, 'fetch', async () => new Response(pageWithMusic(bad)));
+  const result = await fetchDirectTikTok(page);
+  assert.equal(result.music, '');
+});
+
+test('keeps a music URL that TikTok marks as audio', async (t) => {
+  const good = 'https://v16-ies-music.tiktokcdn-us.com/x/?mime_type=audio_mpeg';
+  t.mock.method(globalThis, 'fetch', async () => new Response(pageWithMusic(good)));
+  const result = await fetchDirectTikTok(page);
+  assert.equal(result.music, good);
+});
+
 test('uses the TikWM referer for TikWM-hosted files', async (t) => {
   const mock = t.mock.method(globalThis, 'fetch', async () => new Response('bytes'));
   const response = await proxy(new NextRequest(`http://test.local/api/proxy?url=${encodeURIComponent('https://www.tikwm.com/video/example.mp4')}`));

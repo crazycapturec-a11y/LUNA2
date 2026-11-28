@@ -32,6 +32,25 @@ function isShortTikTokHost(host: string): boolean {
   return h === 'vt.tiktok.com' || h === 'vm.tiktok.com' || h === 'vt-tiktok.com' || h.endsWith('.vt.tiktok.com') || h.endsWith('.vm.tiktok.com');
 }
 
+/**
+ * TikTok's `music.playUrl` is not always the sound file: for many videos it is the
+ * sound's MP4 rendition (`mime_type=video_mp4`), so a naive MP3 download saved a
+ * video. Only accept URLs that TikTok itself marks as audio (or a plain audio file).
+ */
+export function isTikTokAudioUrl(value: string): boolean {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    // TikTok writes these as `audio_mpeg` / `video_mp4` (underscore), not MIME types.
+    const mime = (url.searchParams.get('mime_type') || '').toLowerCase();
+    if (mime.startsWith('audio')) return true;
+    if (mime.startsWith('video')) return false;
+    return /\.(mp3|m4a|aac|ogg|wav)$/i.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
 function safeMediaUrl(value: unknown): string {
   if (typeof value !== 'string') return '';
   try {
@@ -113,6 +132,8 @@ export type DirectTikTokResult = {
   hd: string;
   sd: string;
   music: string;
+  /** The page's raw music URL, even when it is not a real audio file. */
+  musicCandidate: string;
   /** Every playable URL for this item, best quality first (see collectVideoUrls). */
   videoCandidates: string[];
 };
@@ -307,6 +328,10 @@ export async function fetchDirectTikTok(input: string): Promise<DirectTikTokResu
       const videoCandidates = collectVideoUrls(item);
       if (videoCandidates.length === 0) return null;
 
+      // `music` is only set when the page exposes a real audio file; the caller can
+      // then fall back to another lookup for the sound instead of shipping a video.
+      const musicUrl = safeMediaUrl(item.music?.playUrl);
+
       // For image posts, we still return video url as hd/sd if available, but handle missing
       return {
         id: postId,
@@ -316,7 +341,8 @@ export async function fetchDirectTikTok(input: string): Promise<DirectTikTokResu
         duration: typeof item.video?.duration === 'number' ? item.video.duration : undefined,
         hd: videoCandidates[0],
         sd: videoCandidates[1] ?? videoCandidates[0],
-        music: safeMediaUrl(item.music?.playUrl),
+        music: isTikTokAudioUrl(musicUrl) ? musicUrl : '',
+        musicCandidate: musicUrl,
         videoCandidates,
       };
     }
