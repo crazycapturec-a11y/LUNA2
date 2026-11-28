@@ -1,0 +1,33 @@
+name: apply-audio-fix
+on:
+  push:
+    branches: [audio/real-mp3]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: ${{ !contains(github.event.head_commit.message, '[applied]') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: audio/real-mp3
+      - name: Apply and commit patch
+        run: |
+          set -euo pipefail
+          git config user.name "LUNA bot"
+          git config user.email "bot@users.noreply.github.com"
+          printf '\n' >> audio-fixes.patch
+          git apply --verbose audio-fixes.patch
+          check() { got=$(git hash-object "$1"); [ "$got" = "$2" ] || { echo "hash mismatch: $1 ($got)"; exit 1; }; }
+          check app/api/proxy/route.ts a128f1e2d4cf00bcbaaa4d8dd0018c9d6cca5264
+          check app/api/tiktok/info/route.ts dda3b115d488e05686a70114c1f525ae7ae50e75
+          check app/lib/tiktok-direct.ts 332bbebd78512e38294c132aab75ab74d6c47106
+          check app/page.tsx d5b5de446e0502e6a84cb5a83342bf6ba6bdd4d5
+          check tests/proxy-referer.spec.mjs 680406ae2b2c9fab23b481dc6181852a6f96ed1b
+          check tests/tiktok-direct-extra.spec.mjs 0111687b991f7d81fe07c947c69a6a662f00a095
+          check tests/tiktok-route.spec.mjs c3bd4f751eb47b029844bb37359348f88fefd8d8
+          rm -f audio-fixes.patch .github/workflows/apply-audio.yml
+          git add -A
+          git commit -m "fix: download real MP3 audio instead of an MP4 [applied]"
+          git push origin HEAD:audio/real-mp3
