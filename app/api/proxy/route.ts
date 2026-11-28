@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { contentDisposition, safeFilename } from '../../lib/youtube';
+import { contentDisposition, safeFilename } from '../../lib/filename';
 import { getTikTokCookies, seedTikTokCookies } from '../../lib/tiktok-session';
 
 export const runtime = 'nodejs';
