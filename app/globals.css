@@ -54,20 +54,20 @@ button,input{font:inherit} button{cursor:pointer}
 
 /* Soft, slow reflections that drift inside every glass panel. */
 .downloader::before,.result-card::before,.card::before,.platform-switch::before,.faq-item::before,.cta::before,.support-card::before,.hist-card::before{
-  content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:0;opacity:.55;
+  content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:0;opacity:.32;
   background:
-    radial-gradient(58% 88% at 18% 8%, rgba(255,255,255,.16), rgba(255,255,255,0) 64%),
-    radial-gradient(70% 100% at 88% 100%, rgba(120,180,255,.12), rgba(120,180,255,0) 70%),
-    radial-gradient(44% 62% at 62% 42%, rgba(255,90,110,.04), rgba(255,90,110,0) 72%);
-  background-size:180% 180%;
-  animation:liquid-glass 18s ease-in-out infinite alternate;
+    radial-gradient(58% 88% at 18% 8%, rgba(255,255,255,.10), rgba(255,255,255,0) 64%),
+    radial-gradient(70% 100% at 88% 100%, rgba(120,180,255,.07), rgba(120,180,255,0) 70%),
+    radial-gradient(44% 62% at 62% 42%, rgba(255,90,110,.02), rgba(255,90,110,0) 72%);
+  background-size:200% 200%;
+  animation:liquid-glass 34s ease-in-out infinite alternate;
   mix-blend-mode:screen}
-.downloader::before{opacity:.4}
+.downloader::before{opacity:.26}
 .downloader>*,.result-card>*,.card>*,.platform-switch>*,.faq-item>*,.cta>*,.support-card>*,.hist-card>*{position:relative;z-index:1}
 @keyframes liquid-glass{
   0%{background-position:0% 0%,100% 100%,50% 50%}
-  50%{background-position:46% 22%,56% 66%,28% 58%}
-  100%{background-position:100% 62%,0% 18%,72% 30%}
+  50%{background-position:22% 12%,28% 78%,38% 46%}
+  100%{background-position:58% 38%,4% 42%,62% 24%}
 }
 @media(prefers-reduced-motion:reduce){.downloader::before,.result-card::before,.card::before,.platform-switch::before,.faq-item::before,.cta::before,.support-card::before,.hist-card::before{animation:none}}
 
