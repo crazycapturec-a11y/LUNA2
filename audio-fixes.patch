@@ -1,0 +1,310 @@
+diff --git a/app/api/proxy/route.ts b/app/api/proxy/route.ts
+index 12c29ac..a128f1e 100644
+--- a/app/api/proxy/route.ts
++++ b/app/api/proxy/route.ts
+@@ -195,6 +195,20 @@ function mimeOf(response: Response): string {
+   return (response.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+ }
+ 
++/**
++ * The type we hand back to the browser. TikTok's music URLs are real MP3 files but
++ * some are served with `Content-Type: video/mp4`, which makes browsers save/play
++ * them as video. An audio download is an audio file: keep a truthful `audio/*` type
++ * from upstream, otherwise label it as MPEG audio.
++ */
++function responseContentType(kind: string, upstreamType: string | null): string {
++  const fallback = kind === 'audio' ? 'audio/mpeg' : kind === 'image' ? 'image/jpeg' : 'video/mp4';
++  if (!upstreamType) return fallback;
++  const mime = upstreamType.split(';', 1)[0].trim().toLowerCase();
++  if (kind === 'audio' && !mime.startsWith('audio/')) return 'audio/mpeg';
++  return upstreamType;
++}
++
+ /**
+  * A response we can hand to the browser. A rejected request is not usable even
+  * when it looks like a file: TikTok answers 403 with `Content-Type: video/mp4`.
+@@ -298,8 +312,9 @@ export async function GET(request: NextRequest) {
+       );
+     }
+ 
+-    const defaultType = kind === 'audio' ? 'audio/mpeg' : kind === 'image' ? 'image/jpeg' : 'video/mp4';
+-    const contentType = upstream.headers.get('content-type') || defaultType;
++    // TikTok's audio URLs can carry a video content type; an audio download must
++    // still be saved as audio, or phones file it as a broken video.
++    const contentType = responseContentType(kind, upstream.headers.get('content-type'));
+     const mime = mimeOf(upstream);
+ 
+     const filename = requestedName
+diff --git a/app/api/tiktok/info/route.ts b/app/api/tiktok/info/route.ts
+index 4ee190b..dda3b11 100644
+--- a/app/api/tiktok/info/route.ts
++++ b/app/api/tiktok/info/route.ts
+@@ -1,5 +1,5 @@
+ import { NextRequest, NextResponse } from 'next/server';
+-import { fetchDirectTikTok, normalizeTikTokUrl, type DirectTikTokResult } from '../../../lib/tiktok-direct';
++import { fetchDirectTikTok, isTikTokAudioUrl, normalizeTikTokUrl, type DirectTikTokResult } from '../../../lib/tiktok-direct';
+ 
+ export const runtime = 'nodejs';
+ export const maxDuration = 60;
+@@ -132,8 +132,11 @@ export async function GET(request: NextRequest) {
+     hedgeTimer = setTimeout(() => resolve(startDirect()), TIKWM_HEDGE_MS);
+   });
+ 
++  // Keep a handle on the TikWM request: if the page wins the race, its audio may
++  // still be needed for a real MP3 (the page's music URL can be a video file).
++  const tikwmPromise = fetchTikwm(videoUrl);
+   const winner = await Promise.race([
+-    fetchTikwm(videoUrl).then((data) => ({ tikwm: data })),
++    tikwmPromise.then((data) => ({ tikwm: data })),
+     hedgedDirect.then((data) => ({ direct: data })),
+   ]);
+   const tikwm = 'tikwm' in winner ? winner.tikwm : null;
+@@ -143,7 +146,8 @@ export async function GET(request: NextRequest) {
+     const data = tikwm.data;
+     const hd = absolute(data.hdplay) || absolute(data.play);
+     const sd = absolute(data.play) || hd;
+-    const music = absolute(data.music) || absolute(data.music_info?.play);
++    const musicCandidate = absolute(data.music) || absolute(data.music_info?.play);
++    const music = isTikTokAudioUrl(musicCandidate) ? musicCandidate : '';
+ 
+     if (hd) {
+       const filenameBase = `luna-tiktok-${data.id || Date.now()}`;
+@@ -178,6 +182,21 @@ export async function GET(request: NextRequest) {
+   // credentials; a successful lookup does not guarantee the CDN will stream.
+   const direct = 'direct' in winner ? winner.direct : await startDirect();
+   if (direct) {
++    // The page's music URL is sometimes the sound's MP4 rendition, which saved as a
++    // broken "MP3". When it is not a real audio URL, briefly wait for the TikWM
++    // lookup already in flight and use its audio file instead of shipping a video.
++    // Only wait for TikWM when the page actually offered a music link that turned
++    // out to be video; pages with no audio keep the fast preview path.
++    let music = direct.music;
++    if (!music && direct.musicCandidate) {
++      const lateTikwm = await Promise.race([
++        tikwmPromise,
++        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1400)),
++      ]);
++      const lateMusic = absolute(lateTikwm?.data?.music) || absolute(lateTikwm?.data?.music_info?.play);
++      if (isTikTokAudioUrl(lateMusic)) music = lateMusic;
++    }
++
+     const filenameBase = `luna-tiktok-${direct.id}`;
+     const candidates = direct.videoCandidates.length > 0 ? direct.videoCandidates : [direct.hd];
+     const primary = candidates[0];
+@@ -192,13 +211,11 @@ export async function GET(request: NextRequest) {
+       duration: direct.duration,
+       hdUrl: primary,
+       sdUrl: sdPrimary,
+-      mp3Url: direct.music || null,
++      mp3Url: music || null,
+       downloadUrls: {
+         hd: proxyDownloadUrl(primary, alternates, 'video', `${filenameBase}-hd.mp4`, direct.id),
+         sd: proxyDownloadUrl(sdPrimary, alternates.filter((url) => url !== sdPrimary), 'video', `${filenameBase}-sd.mp4`, direct.id),
+-        mp3: direct.music
+-          ? `/api/proxy?url=${encodeURIComponent(direct.music)}&kind=audio&filename=${filenameBase}.mp3`
+-          : null,
++        mp3: music ? `/api/proxy?url=${encodeURIComponent(music)}&kind=audio&filename=${filenameBase}.mp3` : null,
+       },
+       url: videoUrl,
+     });
+diff --git a/app/lib/tiktok-direct.ts b/app/lib/tiktok-direct.ts
+index 731963c..332bbeb 100644
+--- a/app/lib/tiktok-direct.ts
++++ b/app/lib/tiktok-direct.ts
+@@ -32,6 +32,25 @@ function isShortTikTokHost(host: string): boolean {
+   return h === 'vt.tiktok.com' || h === 'vm.tiktok.com' || h === 'vt-tiktok.com' || h.endsWith('.vt.tiktok.com') || h.endsWith('.vm.tiktok.com');
+ }
+ 
++/**
++ * TikTok's `music.playUrl` is not always the sound file: for many videos it is the
++ * sound's MP4 rendition (`mime_type=video_mp4`), so a naive MP3 download saved a
++ * video. Only accept URLs that TikTok itself marks as audio (or a plain audio file).
++ */
++export function isTikTokAudioUrl(value: string): boolean {
++  if (!value) return false;
++  try {
++    const url = new URL(value);
++    // TikTok writes these as `audio_mpeg` / `video_mp4` (underscore), not MIME types.
++    const mime = (url.searchParams.get('mime_type') || '').toLowerCase();
++    if (mime.startsWith('audio')) return true;
++    if (mime.startsWith('video')) return false;
++    return /\.(mp3|m4a|aac|ogg|wav)$/i.test(url.pathname);
++  } catch {
++    return false;
++  }
++}
++
+ function safeMediaUrl(value: unknown): string {
+   if (typeof value !== 'string') return '';
+   try {
+@@ -113,6 +132,8 @@ export type DirectTikTokResult = {
+   hd: string;
+   sd: string;
+   music: string;
++  /** The page's raw music URL, even when it is not a real audio file. */
++  musicCandidate: string;
+   /** Every playable URL for this item, best quality first (see collectVideoUrls). */
+   videoCandidates: string[];
+ };
+@@ -307,6 +328,10 @@ export async function fetchDirectTikTok(input: string): Promise<DirectTikTokResu
+       const videoCandidates = collectVideoUrls(item);
+       if (videoCandidates.length === 0) return null;
+ 
++      // `music` is only set when the page exposes a real audio file; the caller can
++      // then fall back to another lookup for the sound instead of shipping a video.
++      const musicUrl = safeMediaUrl(item.music?.playUrl);
++
+       // For image posts, we still return video url as hd/sd if available, but handle missing
+       return {
+         id: postId,
+@@ -316,7 +341,8 @@ export async function fetchDirectTikTok(input: string): Promise<DirectTikTokResu
+         duration: typeof item.video?.duration === 'number' ? item.video.duration : undefined,
+         hd: videoCandidates[0],
+         sd: videoCandidates[1] ?? videoCandidates[0],
+-        music: safeMediaUrl(item.music?.playUrl),
++        music: isTikTokAudioUrl(musicUrl) ? musicUrl : '',
++        musicCandidate: musicUrl,
+         videoCandidates,
+       };
+     }
+diff --git a/app/page.tsx b/app/page.tsx
+index 9b42c10..d5b5de4 100644
+--- a/app/page.tsx
++++ b/app/page.tsx
+@@ -397,7 +397,9 @@ export default function Home() {
+                   }
+                 }
+                 if (cReceived > 0) {
+-                  const cType = corsResp.headers.get('content-type') || 'video/mp4';
++                  // Never save an MP3 as a video just because the fallback proxy
++                  // echoed the upstream's misleading content type.
++                  const cType = label === 'MP3' ? 'audio/mpeg' : corsResp.headers.get('content-type') || 'video/mp4';
+                   const cName = filename.includes('.') ? filename : `${filename}.${label === 'MP3' ? 'mp3' : 'mp4'}`;
+                   saveBlob(new Blob(cChunks, { type: cType }), cName);
+                   setProgress({ show: true, label: 'Download started — check your Downloads folder.', pct: 100 });
+diff --git a/tests/proxy-referer.spec.mjs b/tests/proxy-referer.spec.mjs
+index 1c85f02..680406a 100644
+--- a/tests/proxy-referer.spec.mjs
++++ b/tests/proxy-referer.spec.mjs
+@@ -57,3 +57,26 @@ test('relays media hosts only, never site pages', async (t) => {
+     assert.equal(response.status, 200, `${allowed} should still download`);
+   }
+ });
++
++test('saves an audio download as audio even when the CDN labels it video', async (t) => {
++  // TikTok serves some real MP3s with `Content-Type: video/mp4`; phones then keep
++  // the file as a broken video. An audio download must always come back as audio.
++  t.mock.method(globalThis, 'fetch', async () => new Response('ID3 bytes', { headers: { 'content-type': 'video/mp4' } }));
++  const url = 'https://v16-ies-music.tiktokcdn-us.com/obj/ies-music/song.mp3?mime_type=audio_mpeg';
++  const response = await GET(
++    new NextRequest(`http://test.local/api/proxy?url=${encodeURIComponent(url)}&kind=audio&filename=song.mp3`),
++  );
++  assert.equal(response.status, 200);
++  assert.equal(response.headers.get('content-type'), 'audio/mpeg');
++  assert.match(response.headers.get('content-disposition'), /song\.mp3/);
++  assert.equal(await response.text(), 'ID3 bytes');
++});
++
++test('keeps a truthful audio type from the CDN', async (t) => {
++  t.mock.method(globalThis, 'fetch', async () => new Response('m4a bytes', { headers: { 'content-type': 'audio/mp4' } }));
++  const response = await GET(
++    new NextRequest(`http://test.local/api/proxy?url=${encodeURIComponent('https://v16.tiktokcdn.com/a.m4a')}&kind=audio&filename=a.m4a`),
++  );
++  assert.equal(response.status, 200);
++  assert.equal(response.headers.get('content-type'), 'audio/mp4');
++});
+diff --git a/tests/tiktok-direct-extra.spec.mjs b/tests/tiktok-direct-extra.spec.mjs
+index 3b2929d..0111687 100644
+--- a/tests/tiktok-direct-extra.spec.mjs
++++ b/tests/tiktok-direct-extra.spec.mjs
+@@ -63,6 +63,35 @@ test('follows the play endpoint redirect to the CDN edge', async (t) => {
+   assert.equal(await response.text(), 'video bytes');
+ });
+ 
++const pageWithMusic = (music) =>
++  `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify({
++    __DEFAULT_SCOPE__: {
++      'webapp.video-detail': {
++        itemInfo: {
++          itemStruct: {
++            id: '123456789',
++            video: { playAddr: 'https://v.tiktokcdn.com/v.mp4' },
++            music: { playUrl: music },
++          },
++        },
++      },
++    },
++  })}</script>`;
++
++test('ignores a \u201cmusic\u201d URL that is really the sound\u2019s MP4 rendition', async (t) => {
++  const bad = 'https://v16-ies-music.tiktokcdn-us.com/x/?mime_type=video_mp4';
++  t.mock.method(globalThis, 'fetch', async () => new Response(pageWithMusic(bad)));
++  const result = await fetchDirectTikTok(page);
++  assert.equal(result.music, '');
++});
++
++test('keeps a music URL that TikTok marks as audio', async (t) => {
++  const good = 'https://v16-ies-music.tiktokcdn-us.com/x/?mime_type=audio_mpeg';
++  t.mock.method(globalThis, 'fetch', async () => new Response(pageWithMusic(good)));
++  const result = await fetchDirectTikTok(page);
++  assert.equal(result.music, good);
++});
++
+ test('uses the TikWM referer for TikWM-hosted files', async (t) => {
+   const mock = t.mock.method(globalThis, 'fetch', async () => new Response('bytes'));
+   const response = await proxy(new NextRequest(`http://test.local/api/proxy?url=${encodeURIComponent('https://www.tikwm.com/video/example.mp4')}`));
+diff --git a/tests/tiktok-route.spec.mjs b/tests/tiktok-route.spec.mjs
+index 9b72ab8..c3bd4f7 100644
+--- a/tests/tiktok-route.spec.mjs
++++ b/tests/tiktok-route.spec.mjs
+@@ -8,7 +8,8 @@ const link = 'https://vt.tiktok.com/ZSpC8nYxp/';
+ const video = 'https://www.tiktok.com/@creator/video/7707243003596836102';
+ const media = 'https://v16.tiktokcdn-us.com/video.mp4?token=sample';
+ const req = (url) => new NextRequest(`http://test.local/api/tiktok/info?url=${encodeURIComponent(url)}`);
+-const html = (id = '7707243003596836102', playAddr = media) => `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify({ __DEFAULT_SCOPE__: { 'webapp.video-detail': { itemInfo: { itemStruct: { id, desc: 'A test video', author: { uniqueId: 'creator' }, video: { playAddr, duration: 32 } } } } } })}</script>`;
++const html = (id = '7707243003596836102', playAddr = media, music = '') =>
++  `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify({ __DEFAULT_SCOPE__: { 'webapp.video-detail': { itemInfo: { itemStruct: { id, desc: 'A test video', author: { uniqueId: 'creator' }, video: { playAddr, duration: 32 }, ...(music ? { music: { playUrl: music } } : {}) } } } } })}</script>`;
+ 
+ test('falls back to the TikTok video page after TikWM returns 403 for the reported short link', async (t) => {
+   const calls = [];
+@@ -30,6 +31,40 @@ test('falls back to the TikTok video page after TikWM returns 403 for the report
+   assert.deepEqual(calls.slice(-2), [link, video]);
+ });
+ 
++const badMusic = 'https://v16-ies-music.tiktokcdn-us.com/bad/?mime_type=video_mp4';
++const goodMusic = 'https://v16-ies-music.tiktokcdn-us.com/good/?mime_type=audio_mpeg';
++
++test('falls back to TikWM for a real MP3 when the page only exposes a video rendition', async (t) => {
++  t.mock.method(globalThis, 'fetch', async (url) => {
++    if (String(url).includes('tikwm.com')) {
++      // Answer after the page wins the hedge, so this only supplies the audio.
++      await new Promise((resolve) => setTimeout(resolve, 1150));
++      return Response.json({ code: 0, data: { music: goodMusic } });
++    }
++    if (url === link) return new Response(null, { status: 302, headers: { location: video } });
++    return new Response(html('7707243003596836102', media, badMusic), { headers: { 'content-type': 'text/html' } });
++  });
++  const response = await lookup(req(link));
++  assert.equal(response.status, 200);
++  const body = await response.json();
++  assert.equal(body.mp3Url, goodMusic);
++  assert.match(body.downloadUrls.mp3, /kind=audio/);
++  assert.match(body.downloadUrls.mp3, /luna-tiktok-7707243003596836102\.mp3/);
++});
++
++test('offers no MP3 when every music URL is really a video', async (t) => {
++  t.mock.method(globalThis, 'fetch', async (url) => {
++    if (String(url).includes('tikwm.com')) return new Response('blocked', { status: 403 });
++    if (url === link) return new Response(null, { status: 302, headers: { location: video } });
++    return new Response(html('7707243003596836102', media, badMusic), { headers: { 'content-type': 'text/html' } });
++  });
++  const response = await lookup(req(link));
++  assert.equal(response.status, 200);
++  const body = await response.json();
++  assert.equal(body.mp3Url, null);
++  assert.equal(body.downloadUrls.mp3, null);
++});
++
+ test('keeps a successful TikWM response without invoking the direct fallback', async (t) => {
+   const fetchMock = t.mock.method(globalThis, 'fetch', async () => Response.json({ code: 0, data: { id: '123', play: '/video/media/test.mp4', title: 'Hello' } }));
+   const response = await lookup(req(link));
