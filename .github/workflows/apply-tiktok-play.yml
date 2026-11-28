@@ -1,0 +1,25 @@
+name: apply tiktok play endpoint fix
+on:
+  push:
+    branches: [fix/tiktok-play-endpoint]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix/tiktok-play-endpoint
+      - name: Apply patch
+        run: |
+          set -euo pipefail
+          git apply --ignore-whitespace tiktok-play-endpoint.patch
+          test "$(git hash-object app/api/proxy/route.ts)" = "12c29ac4c834574b57cb265d61b80b34079bd009"
+          test "$(git hash-object app/lib/tiktok-direct.ts)" = "731963c877a5c61a37beb7cf6d889a36570225f6"
+          test "$(git hash-object tests/proxy-referer.spec.mjs)" = "1c85f02eebd76d65b0a0deede535bf8744557a6a"
+          test "$(git hash-object tests/tiktok-direct-extra.spec.mjs)" = "3b2929d6e24039ddf9be52c0fb32bfb08b5e6946"
+          git rm -q tiktok-play-endpoint.patch .github/workflows/apply-tiktok-play.yml
+          git -c user.name='luna2-bot' -c user.email='luna2-bot@users.noreply.github.com' commit -m 'fix: download TikTok videos through the page media endpoint'
+          git push origin HEAD:fix/tiktok-play-endpoint
