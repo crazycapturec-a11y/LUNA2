@@ -35,6 +35,7 @@ test('relays media hosts only, never site pages', async (t) => {
     'https://www.instagram.com/reel/Cx1y2z/',
     'https://www.tiktok.com/@creator/video/123',
     'https://m.tiktok.com/share/video/123',
+    'https://www.tiktok.com/aweme/v1/feed/?count=10',
     'https://example.com/video.mp4',
   ]) {
     const response = await GET(new NextRequest(`http://test.local/api/proxy?url=${encodeURIComponent(blocked)}`));
@@ -47,6 +48,9 @@ test('relays media hosts only, never site pages', async (t) => {
     'https://v16-webapp-prime.us.tiktok.com/video/tos/example.mp4',
     'https://v19-webapp-prime.tiktok.com/video/tos/example.mp4',
     'https://p16-sign-va.tiktokcdn-us.com/obj/cover.jpg',
+    // TikTok's own media endpoint: it redirects to a working edge when the raw
+    // edge URL is refused for this server's IP.
+    'https://www.tiktok.com/aweme/v1/play/?file_id=765fefb649d140c4a80621701774d70d&item_id=7526571418700614930',
     'https://www.tikwm.com/video/example.mp4',
   ]) {
     const response = await GET(new NextRequest(`http://test.local/api/proxy?url=${encodeURIComponent(allowed)}`));
