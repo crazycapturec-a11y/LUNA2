@@ -1,0 +1,164 @@
+diff --git a/.env.example b/.env.example
+index 14d4d0c..89c1776 100644
+--- a/.env.example
++++ b/.env.example
+@@ -1,18 +1,5 @@
+ # Optional overrides — service availability is not guaranteed without them.
+ 
+-# YouTube
+-# Datacenter IPs (Vercel, AWS, …) sometimes get HTTP 403 from YouTube when a
+-# proof-of-origin (PO) token is missing. If downloads start failing with 403,
+-# supply one of these:
+-# YT_PO_TOKEN=<po token tied to the video/session>
+-# YT_VISITOR_DATA=<visitor data string>
+-# YT_COOKIE=<full cookie header from a logged-in browser>
+-
+-# Optional separate YouTube worker (both required to enable it).
+-# See services/youtube-worker/README.md. Never commit real secrets.
+-# YOUTUBE_WORKER_URL=https://your-worker-host.example
+-# YOUTUBE_WORKER_SECRET=<same private worker secret, at least 32 bytes>
+-
+ # Instagram (server-side only; never commit or share real values)
+ # Choose ONE: a full Cookie header or just the sessionid value. IG_COOKIES wins
+ # if both are present. Set the secret in your hosting dashboard, not this file.
+diff --git a/app/api/proxy/route.ts b/app/api/proxy/route.ts
+index a128f1e..5ce7172 100644
+--- a/app/api/proxy/route.ts
++++ b/app/api/proxy/route.ts
+@@ -1,5 +1,5 @@
+ import { NextRequest, NextResponse } from 'next/server';
+-import { contentDisposition, safeFilename } from '../../lib/youtube';
++import { contentDisposition, safeFilename } from '../../lib/filename';
+ import { getTikTokCookies, seedTikTokCookies } from '../../lib/tiktok-session';
+ 
+ export const runtime = 'nodejs';
+diff --git a/app/lib/filename.ts b/app/lib/filename.ts
+new file mode 100644
+index 0000000..bc9b451
+--- /dev/null
++++ b/app/lib/filename.ts
+@@ -0,0 +1,17 @@
++/** Helpers shared by the media routes for safe, browser-friendly download names. */
++
++export function safeFilename(name: string | null | undefined, fallback: string): string {
++  const raw = (name || '').replace(/[\r\n"\\/]+/g, ' ').trim() || fallback;
++  const cleaned = raw
++    .normalize('NFKD')
++    .replace(/[^\w.\- ]+/g, '')
++    .replace(/\s+/g, '-')
++    .slice(0, 80)
++    .replace(/^[-.]+|[-.]+$/g, '');
++  return cleaned || fallback;
++}
++
++export function contentDisposition(filename: string): string {
++  const ascii = filename.replace(/[^\x20-\x7E]/g, '_') || 'luna-download';
++  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
++}
+diff --git a/next.config.ts b/next.config.ts
+index 0ffba10..cb651cd 100644
+--- a/next.config.ts
++++ b/next.config.ts
+@@ -1,7 +1,5 @@
+ import type { NextConfig } from "next";
+ 
+-const nextConfig: NextConfig = {
+-  serverExternalPackages: ["youtubei.js"],
+-};
++const nextConfig: NextConfig = {};
+ 
+ export default nextConfig;
+diff --git a/package-lock.json b/package-lock.json
+index 416eec4..e39d52f 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -15,8 +15,7 @@
+         "patch-package": "^8.0.1",
+         "react": "19.3.0",
+         "react-dom": "19.3.0",
+-        "ultra-igdl": "^1.0.3",
+-        "youtubei.js": "^18.3.0"
++        "ultra-igdl": "^1.0.3"
+       },
+       "devDependencies": {
+         "@tailwindcss/turbopack": "^4.0.0",
+@@ -317,12 +316,6 @@
+         "node": ">=6.9.0"
+       }
+     },
+-    "node_modules/@bufbuild/protobuf": {
+-      "version": "2.17.0",
+-      "resolved": "https://registry.npmjs.org/@bufbuild/protobuf/-/protobuf-2.17.0.tgz",
+-      "integrity": "sha512-hcPkSz6D7MiTU/5VBBhK+kxaYDoOdQ6yJRFJ3kS8Nydp+VZXfg1vrpABKPNod8bXMufsVCmiUJVIKFzCzta4uw==",
+-      "license": "(Apache-2.0 AND BSD-3-Clause)"
+-    },
+     "node_modules/@csstools/color-helpers": {
+       "version": "5.1.0",
+       "resolved": "https://registry.npmjs.org/@csstools/color-helpers/-/color-helpers-5.1.0.tgz",
+@@ -4771,12 +4764,6 @@
+         "reusify": "^1.0.4"
+       }
+     },
+-    "node_modules/fflate": {
+-      "version": "0.8.3",
+-      "resolved": "https://registry.npmjs.org/fflate/-/fflate-0.8.3.tgz",
+-      "integrity": "sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==",
+-      "license": "MIT"
+-    },
+     "node_modules/file-entry-cache": {
+       "version": "8.0.0",
+       "resolved": "https://registry.npmjs.org/file-entry-cache/-/file-entry-cache-8.0.0.tgz",
+@@ -6429,15 +6416,6 @@
+         "node": ">= 8"
+       }
+     },
+-    "node_modules/meriyah": {
+-      "version": "7.4.2",
+-      "resolved": "https://registry.npmjs.org/meriyah/-/meriyah-7.4.2.tgz",
+-      "integrity": "sha512-plTw1nWGJiZ+sjVDFUWm46S/2Jbu61DrBmFPOOeFET+WIKGet/XnLsQnW97czlM/wpALVzj3U861Mr+0b+Adpg==",
+-      "license": "ISC",
+-      "engines": {
+-        "node": ">=20.0.0"
+-      }
+-    },
+     "node_modules/micromatch": {
+       "version": "4.0.8",
+       "resolved": "https://registry.npmjs.org/micromatch/-/micromatch-4.0.8.tgz",
+@@ -8550,20 +8528,6 @@
+         "url": "https://github.com/sponsors/sindresorhus"
+       }
+     },
+-    "node_modules/youtubei.js": {
+-      "version": "18.3.0",
+-      "resolved": "https://registry.npmjs.org/youtubei.js/-/youtubei.js-18.3.0.tgz",
+-      "integrity": "sha512-6Cwn/U8a+OjpZp5XgqOjwy7Lk0RrGavm3I5zO7qZWO+fes20vhWMZnlUs0h/97SwjS0AsxAZrZ5bJ85XBJVWTw==",
+-      "funding": [
+-        "https://github.com/sponsors/LuanRT"
+-      ],
+-      "license": "MIT",
+-      "dependencies": {
+-        "@bufbuild/protobuf": "^2.0.0",
+-        "fflate": "^0.8.2",
+-        "meriyah": "^7.3.1"
+-      }
+-    },
+     "node_modules/zod": {
+       "version": "4.6.7",
+       "resolved": "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz",
+       "integrity": "sha512-XlxjJZl4sXlY5uK+8R6N9h5Kf0y6XHk2oYzT+1r6z9q3o4Vv0y5sXo9z5m2m1r0y5sXo9z5m2m1r0y5sXo9z5m2m1r0y5sXo9z5m2m==",
+       "license": "MIT"
+     }
+diff --git a/package.json b/package.json
+index 419c346..e435bc8 100644
+--- a/package.json
++++ b/package.json
+@@ -17,8 +17,7 @@
+     "patch-package": "^8.0.1",
+     "react": "19.3.0",
+     "react-dom": "19.3.0",
+-    "ultra-igdl": "^1.0.3",
+-    "youtubei.js": "^18.3.0"
++    "ultra-igdl": "^1.0.3"
+   },
+   "devDependencies": {
+     "@tailwindcss/turbopack": "^4.0.0",
