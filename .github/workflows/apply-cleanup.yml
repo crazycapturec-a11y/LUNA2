@@ -1,0 +1,34 @@
+name: apply-youtube-cleanup
+on:
+  push:
+    branches: [cleanup/remove-youtube]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: ${{ !contains(github.event.head_commit.message, '[applied]') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cleanup/remove-youtube
+      - name: Remove YouTube leftovers and apply cleanup
+        run: |
+          set -euo pipefail
+          git config user.name "LUNA bot"
+          git config user.email "bot@users.noreply.github.com"
+          git rm -r -q app/api/youtube services/youtube-worker
+          git rm -q app/lib/youtube.ts app/lib/youtube-fallback.ts app/lib/youtube-worker.ts tests/youtube-fallback-timeout.test.mjs tests/youtube-fallback.test.mjs tests/youtube-login.test.mjs tests/youtube-worker-config.test.mjs tests/youtube-worker.test.mjs tests/youtube.test.mjs
+          printf '\n' >> cleanup.patch
+          git apply --verbose cleanup.patch
+          check() { got=$(git hash-object "$1"); [ "$got" = "$2" ] || { echo "hash mismatch: $1 ($got)"; exit 1; }; }
+          check .env.example 89c1776520e6b6230ac75d5635a491931c78867c
+          check app/api/proxy/route.ts 5ce717288cbefc36b48c28f62b3b5e573d2a6c8f
+          check app/lib/filename.ts bc9b45115b2ce538639e8148f9692b81b36db3f6
+          check next.config.ts cb651cdc007c4c5087ea7b4e61981bb2733f7d92
+          check package.json e435bc82910cb251461162cb53b0e9b559d6e921
+          check package-lock.json e39d52f0f1553485c7f2b84a6d30a51dc08003ff
+          rm -f cleanup.patch .github/workflows/apply-cleanup.yml
+          git add -A
+          git commit -m "refactor: remove leftover YouTube routes and code [applied]"
+          git push origin HEAD:cleanup/remove-youtube
