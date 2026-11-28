@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { fetchDirectTikTok, normalizeTikTokUrl, type DirectTikTokResult } from '../../../lib/tiktok-direct';
+import { fetchDirectTikTok, isTikTokAudioUrl, normalizeTikTokUrl, type DirectTikTokResult } from '../../../lib/tiktok-direct';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -132,8 +132,11 @@ export async function GET(request: NextRequest) {
     hedgeTimer = setTimeout(() => resolve(startDirect()), TIKWM_HEDGE_MS);
   });
 
+  // Keep a handle on the TikWM request: if the page wins the race, its audio may
+  // still be needed for a real MP3 (the page's music URL can be a video file).
+  const tikwmPromise = fetchTikwm(videoUrl);
   const winner = await Promise.race([
-    fetchTikwm(videoUrl).then((data) => ({ tikwm: data })),
+    tikwmPromise.then((data) => ({ tikwm: data })),
     hedgedDirect.then((data) => ({ direct: data })),
   ]);
   const tikwm = 'tikwm' in winner ? winner.tikwm : null;
@@ -143,7 +146,8 @@ export async function GET(request: NextRequest) {
     const data = tikwm.data;
     const hd = absolute(data.hdplay) || absolute(data.play);
     const sd = absolute(data.play) || hd;
-    const music = absolute(data.music) || absolute(data.music_info?.play);
+    const musicCandidate = absolute(data.music) || absolute(data.music_info?.play);
+    const music = isTikTokAudioUrl(musicCandidate) ? musicCandidate : '';
 
     if (hd) {
       const filenameBase = `luna-tiktok-${data.id || Date.now()}`;
@@ -178,6 +182,21 @@ export async function GET(request: NextRequest) {
   // credentials; a successful lookup does not guarantee the CDN will stream.
   const direct = 'direct' in winner ? winner.direct : await startDirect();
   if (direct) {
+    // The page's music URL is sometimes the sound's MP4 rendition, which saved as a
+    // broken "MP3". When it is not a real audio URL, briefly wait for the TikWM
+    // lookup already in flight and use its audio file instead of shipping a video.
+    // Only wait for TikWM when the page actually offered a music link that turned
+    // out to be video; pages with no audio keep the fast preview path.
+    let music = direct.music;
+    if (!music && direct.musicCandidate) {
+      const lateTikwm = await Promise.race([
+        tikwmPromise,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1400)),
+      ]);
+      const lateMusic = absolute(lateTikwm?.data?.music) || absolute(lateTikwm?.data?.music_info?.play);
+      if (isTikTokAudioUrl(lateMusic)) music = lateMusic;
+    }
+
     const filenameBase = `luna-tiktok-${direct.id}`;
     const candidates = direct.videoCandidates.length > 0 ? direct.videoCandidates : [direct.hd];
     const primary = candidates[0];
@@ -192,13 +211,11 @@ export async function GET(request: NextRequest) {
       duration: direct.duration,
       hdUrl: primary,
       sdUrl: sdPrimary,
-      mp3Url: direct.music || null,
+      mp3Url: music || null,
       downloadUrls: {
         hd: proxyDownloadUrl(primary, alternates, 'video', `${filenameBase}-hd.mp4`, direct.id),
         sd: proxyDownloadUrl(sdPrimary, alternates.filter((url) => url !== sdPrimary), 'video', `${filenameBase}-sd.mp4`, direct.id),
-        mp3: direct.music
-          ? `/api/proxy?url=${encodeURIComponent(direct.music)}&kind=audio&filename=${filenameBase}.mp3`
-          : null,
+        mp3: music ? `/api/proxy?url=${encodeURIComponent(music)}&kind=audio&filename=${filenameBase}.mp3` : null,
       },
       url: videoUrl,
     });

@@ -196,6 +196,20 @@ function mimeOf(response: Response): string {
 }
 
 /**
+ * The type we hand back to the browser. TikTok's music URLs are real MP3 files but
+ * some are served with `Content-Type: video/mp4`, which makes browsers save/play
+ * them as video. An audio download is an audio file: keep a truthful `audio/*` type
+ * from upstream, otherwise label it as MPEG audio.
+ */
+function responseContentType(kind: string, upstreamType: string | null): string {
+  const fallback = kind === 'audio' ? 'audio/mpeg' : kind === 'image' ? 'image/jpeg' : 'video/mp4';
+  if (!upstreamType) return fallback;
+  const mime = upstreamType.split(';', 1)[0].trim().toLowerCase();
+  if (kind === 'audio' && !mime.startsWith('audio/')) return 'audio/mpeg';
+  return upstreamType;
+}
+
+/**
  * A response we can hand to the browser. A rejected request is not usable even
  * when it looks like a file: TikTok answers 403 with `Content-Type: video/mp4`.
  */
@@ -298,8 +312,9 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const defaultType = kind === 'audio' ? 'audio/mpeg' : kind === 'image' ? 'image/jpeg' : 'video/mp4';
-    const contentType = upstream.headers.get('content-type') || defaultType;
+    // TikTok's audio URLs can carry a video content type; an audio download must
+    // still be saved as audio, or phones file it as a broken video.
+    const contentType = responseContentType(kind, upstream.headers.get('content-type'));
     const mime = mimeOf(upstream);
 
     const filename = requestedName

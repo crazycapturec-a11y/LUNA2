@@ -57,3 +57,26 @@ test('relays media hosts only, never site pages', async (t) => {
     assert.equal(response.status, 200, `${allowed} should still download`);
   }
 });
+
+test('saves an audio download as audio even when the CDN labels it video', async (t) => {
+  // TikTok serves some real MP3s with `Content-Type: video/mp4`; phones then keep
+  // the file as a broken video. An audio download must always come back as audio.
+  t.mock.method(globalThis, 'fetch', async () => new Response('ID3 bytes', { headers: { 'content-type': 'video/mp4' } }));
+  const url = 'https://v16-ies-music.tiktokcdn-us.com/obj/ies-music/song.mp3?mime_type=audio_mpeg';
+  const response = await GET(
+    new NextRequest(`http://test.local/api/proxy?url=${encodeURIComponent(url)}&kind=audio&filename=song.mp3`),
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'audio/mpeg');
+  assert.match(response.headers.get('content-disposition'), /song\.mp3/);
+  assert.equal(await response.text(), 'ID3 bytes');
+});
+
+test('keeps a truthful audio type from the CDN', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('m4a bytes', { headers: { 'content-type': 'audio/mp4' } }));
+  const response = await GET(
+    new NextRequest(`http://test.local/api/proxy?url=${encodeURIComponent('https://v16.tiktokcdn.com/a.m4a')}&kind=audio&filename=a.m4a`),
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'audio/mp4');
+});

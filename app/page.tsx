@@ -397,7 +397,9 @@ export default function Home() {
                   }
                 }
                 if (cReceived > 0) {
-                  const cType = corsResp.headers.get('content-type') || 'video/mp4';
+                  // Never save an MP3 as a video just because the fallback proxy
+                  // echoed the upstream's misleading content type.
+                  const cType = label === 'MP3' ? 'audio/mpeg' : corsResp.headers.get('content-type') || 'video/mp4';
                   const cName = filename.includes('.') ? filename : `${filename}.${label === 'MP3' ? 'mp3' : 'mp4'}`;
                   saveBlob(new Blob(cChunks, { type: cType }), cName);
                   setProgress({ show: true, label: 'Download started — check your Downloads folder.', pct: 100 });
