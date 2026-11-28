@@ -144,7 +144,20 @@ function collectVideoUrls(item: Item): string[] {
 
   add(item.video?.downloadAddr);
   add(item.video?.playAddr);
-  return urls;
+
+  // TikTok's own `/aweme/v1/play/` endpoint 302s to a CDN edge that keeps serving
+  // the file when the raw edge URL is refused for this server's IP, so try it
+  // first. The relative quality order (highest bitrate first) is preserved because
+  // the filter is stable.
+  const isPlayEndpoint = (url: string) => {
+    try {
+      const parsed = new URL(url);
+      return parsed.hostname === 'www.tiktok.com' && parsed.pathname.startsWith('/aweme/v1/play/');
+    } catch {
+      return false;
+    }
+  };
+  return [...urls.filter(isPlayEndpoint), ...urls.filter((url) => !isPlayEndpoint(url))];
 }
 
 function extractPostIdFromUrl(urlStr: string): string | null {

@@ -59,6 +59,14 @@ const MEDIA_HOST_SUFFIXES = [...INSTAGRAM_MEDIA_HOSTS, ...TIKTOK_MEDIA_HOSTS, ..
  * so keep those while rejecting page hosts under the same domain.
  */
 const TIKTOK_WEB_MEDIA_HOST = /^v\d+-[a-z0-9-]*webapp[a-z0-9-]*\./i;
+/**
+ * `www.tiktok.com/aweme/v1/play/?...` is the media endpoint the page itself uses:
+ * it 302s to a CDN edge that still serves the file when the raw edge URL is refused
+ * for this server's IP. It is a file endpoint, not a page, so it is allowlisted by
+ * path while every other tiktok.com URL stays blocked.
+ */
+const TIKTOK_PLAY_PATH = '/aweme/v1/play/';
+const TIKTOK_PLAY_HOSTS = ['tiktok.com', 'www.tiktok.com'];
 
 /** Statuses TikTok/Instagram use when they refuse a server IP rather than the file. */
 const UNUSABLE_STATUSES = [401, 403, 451];
@@ -82,6 +90,7 @@ function isAllowed(raw: string): boolean {
     if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || parsed.username || parsed.password || parsed.port) return false;
     const host = parsed.hostname.toLowerCase();
     if (matchesHost(host, MEDIA_HOST_SUFFIXES)) return true;
+    if (TIKTOK_PLAY_HOSTS.includes(host) && parsed.pathname.startsWith(TIKTOK_PLAY_PATH)) return true;
     return matchesHost(host, ['tiktok.com']) && TIKTOK_WEB_MEDIA_HOST.test(host);
   } catch {
     return false;
