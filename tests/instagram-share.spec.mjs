@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { resolveInstagramShareUrl } from '../app/lib/instagram-share.ts';
-import { POST } from '../app/api/download/route.ts';
+import { POST, clearInstagramSuccessCache } from '../app/api/download/route.ts';
+
+test.beforeEach(() => clearInstagramSuccessCache());
 const { ultraigdl } = createRequire(import.meta.url)('ultra-igdl');
 
 test('resolves an Instagram share link to a normalized reel without cookies', async (t) => {

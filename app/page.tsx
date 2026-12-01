@@ -89,7 +89,10 @@ export default function Home() {
   useEffect(() => {
     const sky = document.getElementById('sky');
     if (sky && sky.children.length < 5) {
-      for (let i = 0; i < 110; i++) {
+      // Kept small on purpose: every twinkling star is its own animated layer, and
+      // 110 of them were enough to make low-end phones stutter while typing.
+      const starCount = window.innerWidth < 760 ? 26 : 48;
+      for (let i = 0; i < starCount; i++) {
         const s = document.createElement('span');
         s.className = 'star';
         const size = Math.random() * 2.2 + 0.8;
