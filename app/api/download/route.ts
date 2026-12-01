@@ -184,6 +184,11 @@ export async function POST(request: Request) {
     const cached = igCacheGet(cleanUrl);
     if (cached) return NextResponse.json(cached);
 
+    // The whole lookup shares one budget so a failing link cannot keep the UI
+    // waiting while path after path times out.
+    const startedAt = Date.now();
+    const outOfTime = () => Date.now() - startedAt > 6500;
+
     const embedAttempts: InstagramEmbedAttempt[] = [];
     const directAttempts: InstagramDirectAttempt[] = [];
     let sessionInvalid = false;
@@ -293,11 +298,6 @@ export async function POST(request: Request) {
         { status: 429 },
       );
     }
-
-    // Nothing below may run forever: once the whole lookup has spent its budget,
-    // answer with an error instead of keeping the spinner alive for longer.
-    const startedAt = Date.now();
-    const outOfTime = () => Date.now() - startedAt > 6500;
 
     // 2. Direct 2026 lookup
     const direct = outOfTime()
