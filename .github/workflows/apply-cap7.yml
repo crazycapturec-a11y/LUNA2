@@ -1,0 +1,27 @@
+name: apply-cap7
+on:
+  push:
+    branches: [perf/ig-fallback-cap]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: ${{ !contains(github.event.head_commit.message, '[applied]') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: perf/ig-fallback-cap
+      - name: Apply fallback cap
+        run: |
+          set -euo pipefail
+          git config user.name "LUNA bot"
+          git config user.email "bot@users.noreply.github.com"
+          printf '\n' >> p-cap7.diff
+          git apply --verbose p-cap7.diff
+          got=$(git hash-object app/api/download/route.ts)
+          [ "$got" = "64e0d79ad2e8fbc5fdbdfac288894b81de35d4ea" ] || { echo "MISMATCH $got"; exit 1; }
+          rm -f p-cap7.diff .github/workflows/apply-cap7.yml
+          git add -A
+          git commit -m "perf: cap the third-party Instagram fallback and drop the timing marker [applied]"
+          git push origin HEAD:perf/ig-fallback-cap
