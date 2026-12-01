@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { POST } from '../app/api/download/route.ts';
+import { POST, clearInstagramSuccessCache } from '../app/api/download/route.ts';
+
+test.beforeEach(() => clearInstagramSuccessCache());
 
 const { ultraigdl } = createRequire(import.meta.url)('ultra-igdl');
 

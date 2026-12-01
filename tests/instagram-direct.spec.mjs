@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { NextRequest } from 'next/server';
-import { POST } from '../app/api/download/route.ts';
+import { POST, clearInstagramSuccessCache } from '../app/api/download/route.ts';
+
+test.beforeEach(() => clearInstagramSuccessCache());
 import { GET as PROXY_GET } from '../app/api/proxy/route.ts';
 import { DEFAULT_POLARIS_DOC_ID, DEFAULT_SHORTCODE_DOC_IDS, shortcodeToMediaId } from '../app/lib/instagram.ts';
 import { resetInstagramWebSessionCache } from '../app/lib/instagram-direct.ts';
@@ -233,6 +235,7 @@ test('extracts Polaris data-sjs from post HTML and auto-recovers from rotated Gr
     return new Response('', { status: 404 });
   });
 
+  clearInstagramSuccessCache();
   const resB = await POST(makePost(`https://www.instagram.com/reel/${shortcode}/`));
   assert.equal(resB.status, 200);
   assert.equal((await resB.json()).mediaUrl, hdVideo);
@@ -276,6 +279,7 @@ test('detects an expired IG_COOKIES login redirect without leaking credentials a
     return new Response('', { status: 404 });
   });
 
+  clearInstagramSuccessCache();
   const failRes = await POST(makePost(`https://www.instagram.com/reel/${shortcode}/`));
   assert.equal(failRes.status, 502);
   const failBody = await failRes.json();

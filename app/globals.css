@@ -54,20 +54,30 @@ button,input{font:inherit} button{cursor:pointer}
 
 /* Soft, slow reflections that drift inside every glass panel. */
 .downloader::before,.result-card::before,.card::before,.platform-switch::before,.faq-item::before,.cta::before,.support-card::before,.hist-card::before{
-  content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:0;opacity:.32;
+  content:'';position:absolute;inset:-25%;border-radius:inherit;pointer-events:none;z-index:0;opacity:.32;
   background:
     radial-gradient(58% 88% at 18% 8%, rgba(255,255,255,.10), rgba(255,255,255,0) 64%),
     radial-gradient(70% 100% at 88% 100%, rgba(120,180,255,.07), rgba(120,180,255,0) 70%),
     radial-gradient(44% 62% at 62% 42%, rgba(255,90,110,.02), rgba(255,90,110,0) 72%);
   background-size:200% 200%;
   animation:liquid-glass 34s ease-in-out infinite alternate;
-  mix-blend-mode:screen}
+  will-change:transform;transform:translate3d(0,0,0)}
 .downloader::before{opacity:.26}
 .downloader>*,.result-card>*,.card>*,.platform-switch>*,.faq-item>*,.cta>*,.support-card>*,.hist-card>*{position:relative;z-index:1}
+.downloader,.result-card,.card,.platform-switch,.faq-item,.cta,.support-card{overflow:hidden}
 @keyframes liquid-glass{
-  0%{background-position:0% 0%,100% 100%,50% 50%}
-  50%{background-position:22% 12%,28% 78%,38% 46%}
-  100%{background-position:58% 38%,4% 42%,62% 24%}
+  0%{transform:translate3d(-3%,-2%,0) scale(1.02)}
+  50%{transform:translate3d(4%,3%,0) scale(1.06)}
+  100%{transform:translate3d(-2%,5%,0) scale(1.03)}
+}
+/* Phones keep the glass look but drop the per-frame cost: no frosted blur, no
+   drifting reflections, no twinkling stars. Animating those on a small GPU is
+   what made typing and scrolling lag. */
+@media(max-width:760px){
+  .star{animation:none;opacity:.35}
+  .moon-big{animation:none}
+  .downloader::before,.result-card::before,.card::before,.platform-switch::before,.faq-item::before,.cta::before,.support-card::before,.hist-card::before{animation:none}
+  header,.badge,.platform-switch,.support-card,.downloader,.result-card,.card,.faq-item,.cta,.hist-card,.dl-btn,.skeleton,.toast,.lang-menu,.chip,.clear-hist,.flow-steps li{backdrop-filter:none;-webkit-backdrop-filter:none}
 }
 @media(prefers-reduced-motion:reduce){.downloader::before,.result-card::before,.card::before,.platform-switch::before,.faq-item::before,.cta::before,.support-card::before,.hist-card::before{animation:none}}
 
@@ -233,7 +243,7 @@ h2{font-family:var(--font-display);font-size:clamp(1.7rem,4vw,2.35rem);line-heig
 .faq-q{width:100%;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 22px;background:none;border:0;color:var(--text);text-align:left;font-weight:700;font-size:1rem}
 .faq-q .chev{flex:0 0 auto;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:rgba(106,184,255,.14);transition:.3s;color:var(--blue-soft)}
 .faq-item.open .chev{transform:rotate(180deg);background:rgba(255,59,78,.16);color:var(--red-soft)}
-.faq-a{max-height:0;overflow:hidden;transition:max-height .35s ease}
+.faq-a{max-height:0;overflow:hidden;transition:max-height .3s ease;content-visibility:auto}
 .faq-a p{margin:0;padding:0 22px 22px;color:var(--muted);font-size:.96rem}
 
 .cta{position:relative;margin:56px 0 0;text-align:center;padding:40px 24px;border-radius:28px;overflow:hidden;
@@ -295,7 +305,7 @@ button:disabled{cursor:not-allowed}
 .hero-art{display:none;pointer-events:none}
 @media(min-width:1360px){
   .hero-art{display:block}
-  .hero-phone{position:absolute;left:calc(50% + 455px);top:250px;width:190px;height:380px;padding:9px;border-radius:34px;background:linear-gradient(160deg,rgba(106,184,255,.28),rgba(255,59,78,.10) 55%,rgba(10,17,32,.9));border:1px solid rgba(170,210,255,.30);box-shadow:inset 0 1px 0 rgba(255,255,255,.30),0 30px 80px rgba(0,0,0,.6),0 0 60px rgba(61,139,255,.22);transform:rotate(6deg);animation:hero-phone-float 6s ease-in-out infinite;backdrop-filter:blur(8px)}
+  .hero-phone{position:absolute;left:calc(50% + 455px);top:250px;width:190px;height:380px;padding:9px;border-radius:34px;background:linear-gradient(160deg,rgba(106,184,255,.28),rgba(255,59,78,.10) 55%,rgba(10,17,32,.9));border:1px solid rgba(170,210,255,.30);box-shadow:inset 0 1px 0 rgba(255,255,255,.30),0 30px 80px rgba(0,0,0,.6),0 0 60px rgba(61,139,255,.22);transform:rotate(6deg);animation:hero-phone-float 6s ease-in-out infinite}
   .hero-phone-screen{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;width:100%;height:100%;overflow:hidden;border-radius:26px;background:radial-gradient(circle at 50% 28%,rgba(61,139,255,.30),transparent 62%),radial-gradient(circle at 50% 90%,rgba(255,59,78,.08),transparent 60%),linear-gradient(180deg,#0B1730,#03050C)}
   .hero-phone-notch{position:absolute;top:8px;width:60px;height:16px;border-radius:99px;background:#02040A}
   .hero-phone-symbol{width:56px;height:56px;display:grid;place-items:center;border-radius:50%;background:linear-gradient(140deg,var(--blue-soft),var(--red));color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 0 30px rgba(61,139,255,.35)}
