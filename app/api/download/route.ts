@@ -187,7 +187,7 @@ export async function POST(request: Request) {
     // The whole lookup shares one budget so a failing link cannot keep the UI
     // waiting while path after path times out.
     const startedAt = Date.now();
-    const outOfTime = () => Date.now() - startedAt > 5000;
+    const outOfTime = () => Date.now() - startedAt > 3000;
 
     const embedAttempts: InstagramEmbedAttempt[] = [];
     const directAttempts: InstagramDirectAttempt[] = [];
@@ -222,7 +222,7 @@ export async function POST(request: Request) {
 
     const extractorTask = withInstagramDeadline(
       (async () => {
-        const ig = new ultraigdl({ cache: false, retries: 0, timeoutMs: 4000, ...auth });
+        const ig = new ultraigdl({ cache: false, retries: 0, timeoutMs: 3500, ...auth });
         let extracted: DownloadResult = await ig.download(cleanUrl);
         if (extracted?.code === 503 && extracted.retryAfterMs) {
           await new Promise((r) => setTimeout(r, Math.min(extracted.retryAfterMs!, 2500)));
@@ -230,7 +230,7 @@ export async function POST(request: Request) {
         }
         return extracted;
       })(),
-      4500,
+      3500,
     )
       .then((result) => {
         extractorState.result = result;
@@ -299,10 +299,19 @@ export async function POST(request: Request) {
       );
     }
 
-    // 2. Direct 2026 lookup
+    // 2. Direct 2026 lookup (hard-capped so it cannot restart the wait)
+    const directEmpty: {
+      media: null;
+      sessionInvalid: boolean;
+      gated: boolean;
+      rateLimited: boolean;
+    } = { media: null, sessionInvalid: false, gated: false, rateLimited: false };
     const direct = outOfTime()
-      ? { media: null, sessionInvalid: false, gated: false, rateLimited: false }
-      : await fetchInstagramDirect(cleanUrl, auth, (a) => directAttempts.push(a));
+      ? directEmpty
+      : await Promise.race([
+          fetchInstagramDirect(cleanUrl, auth, (a) => directAttempts.push(a)).catch(() => directEmpty),
+          new Promise<typeof directEmpty>((resolve) => setTimeout(() => resolve(directEmpty), 2000)),
+        ]);
     sessionInvalid = direct.sessionInvalid;
     gated = direct.gated;
     rateLimited = direct.rateLimited;
