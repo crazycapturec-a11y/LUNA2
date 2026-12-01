@@ -1,0 +1,36 @@
+name: apply-perf
+on:
+  push:
+    branches: [perf/ig-speed-ui]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: ${{ !contains(github.event.head_commit.message, '[applied]') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: perf/ig-speed-ui
+      - name: Apply perf changes
+        run: |
+          set -euo pipefail
+          git config user.name "LUNA bot"
+          git config user.email "bot@users.noreply.github.com"
+          printf '\n' >> p-route.diff
+          printf '\n' >> p-css.diff
+          printf '\n' >> p-rest.diff
+          git apply --verbose p-route.diff p-css.diff p-rest.diff
+          check() { got=$(git hash-object "$1"); [ "$got" = "$2" ] || { echo "MISMATCH $1 $got"; exit 1; }; }
+          check app/api/download/route.ts be45fbd16daf5da3ec09635240a903103bd4c695
+          check app/globals.css 72e9189d31cbad608f3865bd89368224e5d2740a
+          check app/page.tsx 31c7ae2f59079ee4cfd6b19eed0f85a3981e51a9
+          check tests/instagram-direct.spec.mjs 3bcc85b3cb671a57fb9625dda2293fdd79a363db
+          check tests/instagram-embed.spec.mjs 2952ef6db06e22658e4ee58e87778665cdedc2d7
+          check tests/instagram-fallback.spec.mjs ab0f5e86805cd429004a7929570f088b3232bfda
+          check tests/instagram-route.spec.mjs 0aeac6a017481a52d0be740e67d90408554653bd
+          check tests/instagram-share.spec.mjs fd498ad15d7c27462d9174c7f1872ec67878622e
+          rm -f p-route.diff p-css.diff p-rest.diff .github/workflows/apply-perf.yml
+          git add -A
+          git commit -m "perf: parallel Instagram lookup and lighter glass effects [applied]"
+          git push origin HEAD:perf/ig-speed-ui
