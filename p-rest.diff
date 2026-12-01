@@ -1,0 +1,107 @@
+diff --git a/app/page.tsx b/app/page.tsx
+index d5b5de4..31c7ae2 100644
+--- a/app/page.tsx
++++ b/app/page.tsx
+@@ -89,7 +89,10 @@ export default function Home() {
+   useEffect(() => {
+     const sky = document.getElementById('sky');
+     if (sky && sky.children.length < 5) {
+-      for (let i = 0; i < 110; i++) {
++      // Kept small on purpose: every twinkling star is its own animated layer, and
++      // 110 of them were enough to make low-end phones stutter while typing.
++      const starCount = window.innerWidth < 760 ? 26 : 48;
++      for (let i = 0; i < starCount; i++) {
+         const s = document.createElement('span');
+         s.className = 'star';
+         const size = Math.random() * 2.2 + 0.8;
+diff --git a/tests/instagram-direct.spec.mjs b/tests/instagram-direct.spec.mjs
+index 692c2cb..3bcc85b 100644
+--- a/tests/instagram-direct.spec.mjs
++++ b/tests/instagram-direct.spec.mjs
+@@ -2,7 +2,9 @@ import test from 'node:test';
+ import assert from 'node:assert/strict';
+ import { createRequire } from 'node:module';
+ import { NextRequest } from 'next/server';
+-import { POST } from '../app/api/download/route.ts';
++import { POST, clearInstagramSuccessCache } from '../app/api/download/route.ts';
++
++test.beforeEach(() => clearInstagramSuccessCache());
+ import { GET as PROXY_GET } from '../app/api/proxy/route.ts';
+ import { DEFAULT_POLARIS_DOC_ID, DEFAULT_SHORTCODE_DOC_IDS, shortcodeToMediaId } from '../app/lib/instagram.ts';
+ import { resetInstagramWebSessionCache } from '../app/lib/instagram-direct.ts';
+@@ -233,6 +235,7 @@ test('extracts Polaris data-sjs from post HTML and auto-recovers from rotated Gr
+     return new Response('', { status: 404 });
+   });
+ 
++  clearInstagramSuccessCache();
+   const resB = await POST(makePost(`https://www.instagram.com/reel/${shortcode}/`));
+   assert.equal(resB.status, 200);
+   assert.equal((await resB.json()).mediaUrl, hdVideo);
+@@ -276,6 +279,7 @@ test('detects an expired IG_COOKIES login redirect without leaking credentials a
+     return new Response('', { status: 404 });
+   });
+ 
++  clearInstagramSuccessCache();
+   const failRes = await POST(makePost(`https://www.instagram.com/reel/${shortcode}/`));
+   assert.equal(failRes.status, 502);
+   const failBody = await failRes.json();
+diff --git a/tests/instagram-embed.spec.mjs b/tests/instagram-embed.spec.mjs
+index 79c74bc..2952ef6 100644
+--- a/tests/instagram-embed.spec.mjs
++++ b/tests/instagram-embed.spec.mjs
+@@ -1,7 +1,9 @@
+ import test from 'node:test';
+ import assert from 'node:assert/strict';
+ import { createRequire } from 'node:module';
+-import { POST } from '../app/api/download/route.ts';
++import { POST, clearInstagramSuccessCache } from '../app/api/download/route.ts';
++
++test.beforeEach(() => clearInstagramSuccessCache());
+ import { parseInstagramEmbed, fetchInstagramEmbed } from '../app/lib/instagram-embed.ts';
+ 
+ const { ultraigdl } = createRequire(import.meta.url)('ultra-igdl');
+diff --git a/tests/instagram-fallback.spec.mjs b/tests/instagram-fallback.spec.mjs
+index a909060..ab0f5e8 100644
+--- a/tests/instagram-fallback.spec.mjs
++++ b/tests/instagram-fallback.spec.mjs
+@@ -1,7 +1,9 @@
+ import test from 'node:test';
+ import assert from 'node:assert/strict';
+ import { createRequire } from 'node:module';
+-import { POST } from '../app/api/download/route.ts';
++import { POST, clearInstagramSuccessCache } from '../app/api/download/route.ts';
++
++test.beforeEach(() => clearInstagramSuccessCache());
+ 
+ const { ultraigdl } = createRequire(import.meta.url)('ultra-igdl');
+ const reel = 'https://www.instagram.com/reel/Dfe3hqehJsE/?srtk=emVscXE5d2N3NnZt';
+diff --git a/tests/instagram-route.spec.mjs b/tests/instagram-route.spec.mjs
+index 454081a..0aeac6a 100644
+--- a/tests/instagram-route.spec.mjs
++++ b/tests/instagram-route.spec.mjs
+@@ -1,7 +1,9 @@
+ import test from 'node:test';
+ import assert from 'node:assert/strict';
+ import { createRequire } from 'node:module';
+-import { POST } from '../app/api/download/route.ts';
++import { POST, clearInstagramSuccessCache } from '../app/api/download/route.ts';
++
++test.beforeEach(() => clearInstagramSuccessCache());
+ 
+ const { ultraigdl } = createRequire(import.meta.url)('ultra-igdl');
+ 
+diff --git a/tests/instagram-share.spec.mjs b/tests/instagram-share.spec.mjs
+index eb4faa4..fd498ad 100644
+--- a/tests/instagram-share.spec.mjs
++++ b/tests/instagram-share.spec.mjs
+@@ -2,7 +2,9 @@ import test from 'node:test';
+ import assert from 'node:assert/strict';
+ import { createRequire } from 'node:module';
+ import { resolveInstagramShareUrl } from '../app/lib/instagram-share.ts';
+-import { POST } from '../app/api/download/route.ts';
++import { POST, clearInstagramSuccessCache } from '../app/api/download/route.ts';
++
++test.beforeEach(() => clearInstagramSuccessCache());
+ const { ultraigdl } = createRequire(import.meta.url)('ultra-igdl');
+ 
+ test('resolves an Instagram share link to a normalized reel without cookies', async (t) => {
