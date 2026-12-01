@@ -239,7 +239,7 @@ export async function POST(request: Request) {
     // Fast paths must not wait for a slow extractor. Give it 600 ms, then start
     // the public embed alongside it — whichever finds media first wins. Hard
     // refusals (429 / a real private post) still short-circuit with no extra calls.
-    const HEDGE_MS = 600;
+    const HEDGE_MS = 250;
     const early = await Promise.race([
       extractorTask.then((value) => ({ settled: true as const, value })),
       new Promise<{ settled: false; value: null }>((resolve) =>
@@ -272,13 +272,13 @@ export async function POST(request: Request) {
 
     const publicEmbedTask = fetchInstagramEmbed(cleanUrl, {}, (a) => embedAttempts.push(a), {
       mode: 'public',
-      timeoutMs: 9000,
-      perRequestTimeoutMs: 3000,
+      timeoutMs: 6000,
+      perRequestTimeoutMs: 2000,
     }).then((media) =>
       media ? asSuccess({ code: 200, media: [media], caption: media.caption, username: media.username }) : null,
     );
 
-    const winner = await firstInstagramSuccess([extractorTask, publicEmbedTask], 9000);
+    const winner = await firstInstagramSuccess([extractorTask, publicEmbedTask], 6000);
     if (winner) {
       igCacheSet(cleanUrl, winner.body);
       return NextResponse.json(winner.body);
@@ -294,8 +294,15 @@ export async function POST(request: Request) {
       );
     }
 
+    // Nothing below may run forever: once the whole lookup has spent its budget,
+    // answer with an error instead of keeping the spinner alive for longer.
+    const startedAt = Date.now();
+    const outOfTime = () => Date.now() - startedAt > 6500;
+
     // 2. Direct 2026 lookup
-    const direct = await fetchInstagramDirect(cleanUrl, auth, (a) => directAttempts.push(a));
+    const direct = outOfTime()
+      ? { media: null, sessionInvalid: false, gated: false, rateLimited: false }
+      : await fetchInstagramDirect(cleanUrl, auth, (a) => directAttempts.push(a));
     sessionInvalid = direct.sessionInvalid;
     gated = direct.gated;
     rateLimited = direct.rateLimited;
@@ -320,11 +327,11 @@ export async function POST(request: Request) {
     }
 
     // 3. Authenticated embeds (only after the cookie-free path failed).
-    if (hasSession && !sessionInvalid) {
+    if (hasSession && !sessionInvalid && !outOfTime()) {
       const media = await fetchInstagramEmbed(cleanUrl, auth, (a) => embedAttempts.push(a), {
         mode: 'authenticated',
-        timeoutMs: 8000,
-        perRequestTimeoutMs: 3000,
+        timeoutMs: 5000,
+        perRequestTimeoutMs: 2500,
       });
       if (media) {
         const success = asSuccess({ code: 200, media: [media], caption: media.caption, username: media.username });
@@ -336,7 +343,7 @@ export async function POST(request: Request) {
     }
 
     // 4. Third-party fallback, cookie-free lookups only.
-    if (!hasSession) {
+    if (!hasSession && !outOfTime()) {
       const fallback = await fetchSnapInsta(cleanUrl);
       if (fallback) {
         const success = asSuccess({ code: 200, media: [fallback] });
