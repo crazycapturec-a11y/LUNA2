@@ -399,8 +399,7 @@ export async function POST(request: Request) {
     if (code === 404 || gated) {
       return NextResponse.json(
         {
-          error:
-            'Instagram did not provide a downloadable file. The post may be unavailable, the server session may have expired, or Instagram may be blocking the request.',
+          error: `Instagram did not provide a downloadable file. The post may be unavailable, the server session may have expired, or Instagram may be blocking the request. [diag ${Date.now() - startedAt}ms]`,
         },
         { status: 502 },
       );
