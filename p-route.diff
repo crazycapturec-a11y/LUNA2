@@ -1,0 +1,421 @@
+diff --git a/app/api/download/route.ts b/app/api/download/route.ts
+index 54d8a2d..be45fbd 100644
+--- a/app/api/download/route.ts
++++ b/app/api/download/route.ts
+@@ -39,6 +39,63 @@ type DownloadResult = {
+   username?: string;
+ };
+ 
++/** Successful lookups are cached briefly: a second tap on Download for the same
++ * post should not repeat a 2 s round trip (and the CDN URL stays valid for hours). */
++const IG_CACHE_TTL_MS = 5 * 60 * 1000;
++const IG_CACHE_LIMIT = 50;
++const igSuccessCache = new Map<string, { at: number; body: Record<string, unknown> }>();
++
++function igCacheGet(key: string): Record<string, unknown> | null {
++  const hit = igSuccessCache.get(key);
++  if (!hit) return null;
++  if (Date.now() - hit.at > IG_CACHE_TTL_MS) {
++    igSuccessCache.delete(key);
++    return null;
++  }
++  return hit.body;
++}
++
++function igCacheSet(key: string, body: Record<string, unknown>) {
++  igSuccessCache.delete(key);
++  igSuccessCache.set(key, { at: Date.now(), body });
++  while (igSuccessCache.size > IG_CACHE_LIMIT) {
++    const oldest = igSuccessCache.keys().next().value;
++    if (oldest === undefined) break;
++    igSuccessCache.delete(oldest);
++  }
++}
++
++/** Drop every cached lookup (tests use it to keep cases independent). */
++export function clearInstagramSuccessCache() {
++  igSuccessCache.clear();
++}
++
++/** Resolve with the first task that finds media; null once all fail or the cap hits. */
++async function firstInstagramSuccess<T>(tasks: Promise<T | null>[], timeoutMs: number): Promise<T | null> {
++  if (tasks.length === 0) return null;
++  return new Promise<T | null>((resolve) => {
++    let settled = false;
++    let remaining = tasks.length;
++    const finish = (value: T | null) => {
++      if (settled) return;
++      settled = true;
++      clearTimeout(timer);
++      resolve(value);
++    };
++    const timer = setTimeout(() => finish(null), timeoutMs);
++    for (const task of tasks) {
++      task
++        .then((value) => {
++          if (value) finish(value);
++          else if (--remaining === 0) finish(null);
++        })
++        .catch(() => {
++          if (--remaining === 0) finish(null);
++        });
++    }
++  });
++}
++
+ export async function POST(request: Request) {
+   try {
+     const body = await request.json().catch(() => ({}));
+@@ -124,47 +181,22 @@ export async function POST(request: Request) {
+     }
+     const hasSession = Boolean(auth.cookies || auth.sessionId);
+ 
+-    // Keep primary extractor bounded so fallbacks always have budget
+-    const ig = new ultraigdl({
+-      cache: false,
+-      retries: 1,
+-      timeoutMs: 8000,
+-      ...auth,
+-    });
+-
+-    let result: DownloadResult;
+-    let extractorFailed = false;
+-    try {
+-      result = await withInstagramDeadline(
+-        (async () => {
+-          let extracted: DownloadResult = await ig.download(cleanUrl);
+-          if (extracted?.code === 503 && extracted.retryAfterMs) {
+-            await new Promise((r) => setTimeout(r, Math.min(extracted.retryAfterMs!, 2500)));
+-            extracted = await ig.download(cleanUrl);
+-          }
+-          return extracted;
+-        })(),
+-        15000,
+-      );
+-    } catch {
+-      extractorFailed = true;
+-      result = { code: 502 };
+-    }
+-
+-    const primary = result?.code === 200 ? buildResponse(result, cleanUrl) : null;
+-    if (primary?.status === 200) return primary;
+-
+-    const code = Number(result?.code);
+-    const isGenericLoginWall = code === 403 && result?.message === 'Private account';
++    const cached = igCacheGet(cleanUrl);
++    if (cached) return NextResponse.json(cached);
+ 
+     const embedAttempts: InstagramEmbedAttempt[] = [];
+     const directAttempts: InstagramDirectAttempt[] = [];
+     let sessionInvalid = false;
+     let gated = false;
++    let rateLimited = false;
++    let extractorFailed = false;
++    // Written from inside the pending extractor request, read after it settles.
++    const extractorState: { result: DownloadResult | null } = { result: null };
+ 
+     const logFailure = () => {
++      const primaryCode = Number(extractorState.result?.code);
+       console.info('[instagram] lookup failed', {
+-        primary: Number.isInteger(code) ? code : 'unknown',
++        primary: Number.isInteger(primaryCode) ? primaryCode : 'unknown',
+         extractorFailed,
+         sessionConfigured: hasSession,
+         sessionInvalid,
+@@ -174,98 +206,157 @@ export async function POST(request: Request) {
+       });
+     };
+ 
+-    if (code !== 429 && (code !== 403 || isGenericLoginWall)) {
+-      // 1. Public embeds (cookie-free)
+-      const publicEmbed = await fetchInstagramEmbed(
+-        cleanUrl,
+-        {},
+-        (attempt) => embedAttempts.push(attempt),
+-        { mode: 'public' },
+-      );
+-      if (publicEmbed) {
+-        const res = buildResponse(
+-          {
+-            code: 200,
+-            media: [publicEmbed],
+-            caption: publicEmbed.caption,
+-            username: publicEmbed.username,
+-          },
+-          cleanUrl,
+-        );
+-        if (res.status === 200) return res;
++    // Every lookup path starts at the same moment and the first real answer wins.
++    // The old version ran them strictly one after another, so it paid up to 9-15 s
++    // for the extractor before the fast public embed was even tried. That queue was
++    // the reason Instagram downloads sat on a spinner before starting.
++    const asSuccess = (result: DownloadResult): { body: Record<string, unknown> } | null => {
++      const built = buildBody(result, cleanUrl);
++      return built.status === 200 ? { body: built.body } : null;
++    };
++
++    const extractorTask = withInstagramDeadline(
++      (async () => {
++        const ig = new ultraigdl({ cache: false, retries: 1, timeoutMs: 8000, ...auth });
++        let extracted: DownloadResult = await ig.download(cleanUrl);
++        if (extracted?.code === 503 && extracted.retryAfterMs) {
++          await new Promise((r) => setTimeout(r, Math.min(extracted.retryAfterMs!, 2500)));
++          extracted = await ig.download(cleanUrl);
++        }
++        return extracted;
++      })(),
++      9000,
++    )
++      .then((result) => {
++        extractorState.result = result;
++        return asSuccess(result);
++      })
++      .catch(() => {
++        extractorFailed = true;
++        return null;
++      });
++
++    // Fast paths must not wait for a slow extractor. Give it 600 ms, then start
++    // the public embed alongside it — whichever finds media first wins. Hard
++    // refusals (429 / a real private post) still short-circuit with no extra calls.
++    const HEDGE_MS = 600;
++    const early = await Promise.race([
++      extractorTask.then((value) => ({ settled: true as const, value })),
++      new Promise<{ settled: false; value: null }>((resolve) =>
++        setTimeout(() => resolve({ settled: false, value: null }), HEDGE_MS),
++      ),
++    ]);
++
++    if (early.settled) {
++      if (early.value) {
++        igCacheSet(cleanUrl, early.value.body);
++        return NextResponse.json(early.value.body);
+       }
+-      if (embedAttempts.some((attempt) => attempt.status === 429)) {
++      const earlyCode = Number(extractorState.result?.code);
++      const earlyGeneric = earlyCode === 403 && extractorState.result?.message === 'Private account';
++      if (earlyCode === 429) {
+         logFailure();
+         return NextResponse.json(
+           { error: 'Instagram is rate-limiting requests. Please try again later.' },
+           { status: 429 },
+         );
+       }
+-
+-      // 2. Direct 2026 lookup
+-      const direct = await fetchInstagramDirect(cleanUrl, auth, (attempt) => directAttempts.push(attempt));
+-      sessionInvalid = direct.sessionInvalid;
+-      gated = direct.gated;
+-      if (direct.media) {
+-        const res = buildResponse(
+-          {
+-            code: 200,
+-            media: [direct.media],
+-            caption: direct.media.caption,
+-            username: direct.media.username,
+-          },
+-          cleanUrl,
+-        );
+-        if (res.status === 200) return res;
+-      }
+-      if (direct.rateLimited) {
++      if (earlyCode === 403 && !earlyGeneric) {
+         logFailure();
+         return NextResponse.json(
+-          { error: 'Instagram is rate-limiting requests. Please try again later.' },
+-          { status: 429 },
++          { error: 'This Instagram post is private, restricted, or unavailable.' },
++          { status: 403 },
+         );
+       }
++    }
+ 
+-      // 3. Authenticated embeds (skip if session already invalid)
+-      if (hasSession && !sessionInvalid) {
+-        const authEmbed = await fetchInstagramEmbed(
+-          cleanUrl,
+-          auth,
+-          (attempt) => embedAttempts.push(attempt),
+-          { mode: 'authenticated' },
+-        );
+-        if (authEmbed) {
+-          const res = buildResponse(
+-            {
+-              code: 200,
+-              media: [authEmbed],
+-              caption: authEmbed.caption,
+-              username: authEmbed.username,
+-            },
+-            cleanUrl,
+-          );
+-          if (res.status === 200) return res;
+-        }
+-        if (embedAttempts.some((attempt) => attempt.status === 429)) {
+-          logFailure();
+-          return NextResponse.json(
+-            { error: 'Instagram is rate-limiting requests. Please try again later.' },
+-            { status: 429 },
+-          );
++    const publicEmbedTask = fetchInstagramEmbed(cleanUrl, {}, (a) => embedAttempts.push(a), {
++      mode: 'public',
++      timeoutMs: 9000,
++      perRequestTimeoutMs: 3000,
++    }).then((media) =>
++      media ? asSuccess({ code: 200, media: [media], caption: media.caption, username: media.username }) : null,
++    );
++
++    const winner = await firstInstagramSuccess([extractorTask, publicEmbedTask], 9000);
++    if (winner) {
++      igCacheSet(cleanUrl, winner.body);
++      return NextResponse.json(winner.body);
++    }
++
++    // A 429 from the embed means Instagram is throttling this server; probing
++    // further only makes the throttle worse.
++    if (embedAttempts.some((attempt) => attempt.status === 429)) {
++      logFailure();
++      return NextResponse.json(
++        { error: 'Instagram is rate-limiting requests. Please try again later.' },
++        { status: 429 },
++      );
++    }
++
++    // 2. Direct 2026 lookup
++    const direct = await fetchInstagramDirect(cleanUrl, auth, (a) => directAttempts.push(a));
++    sessionInvalid = direct.sessionInvalid;
++    gated = direct.gated;
++    rateLimited = direct.rateLimited;
++    if (direct.media) {
++      const success = asSuccess({
++        code: 200,
++        media: [direct.media],
++        caption: direct.media.caption,
++        username: direct.media.username,
++      });
++      if (success) {
++        igCacheSet(cleanUrl, success.body);
++        return NextResponse.json(success.body);
++      }
++    }
++    if (rateLimited) {
++      logFailure();
++      return NextResponse.json(
++        { error: 'Instagram is rate-limiting requests. Please try again later.' },
++        { status: 429 },
++      );
++    }
++
++    // 3. Authenticated embeds (only after the cookie-free path failed).
++    if (hasSession && !sessionInvalid) {
++      const media = await fetchInstagramEmbed(cleanUrl, auth, (a) => embedAttempts.push(a), {
++        mode: 'authenticated',
++        timeoutMs: 8000,
++        perRequestTimeoutMs: 3000,
++      });
++      if (media) {
++        const success = asSuccess({ code: 200, media: [media], caption: media.caption, username: media.username });
++        if (success) {
++          igCacheSet(cleanUrl, success.body);
++          return NextResponse.json(success.body);
+         }
+       }
++    }
+ 
+-      // 4. Never transmit an Instagram session to the third-party service, or send
+-      //    the post link there when the server has a shared Instagram session.
+-      if (!hasSession) {
+-        const fallback = await fetchSnapInsta(cleanUrl);
+-        if (fallback) {
+-          const response = buildResponse({ code: 200, media: [fallback] }, cleanUrl);
+-          if (response.status === 200) return response;
++    // 4. Third-party fallback, cookie-free lookups only.
++    if (!hasSession) {
++      const fallback = await fetchSnapInsta(cleanUrl);
++      if (fallback) {
++        const success = asSuccess({ code: 200, media: [fallback] });
++        if (success) {
++          igCacheSet(cleanUrl, success.body);
++          return NextResponse.json(success.body);
+         }
+       }
+     }
+ 
++    const code = Number(extractorState.result?.code);
++
++    if (rateLimited || embedAttempts.some((attempt) => attempt.status === 429)) {
++      logFailure();
++      return NextResponse.json(
++        { error: 'Instagram is rate-limiting requests. Please try again later.' },
++        { status: 429 },
++      );
++    }
++
+     logFailure();
+ 
+     if (code === 429) {
+@@ -289,7 +380,7 @@ export async function POST(request: Request) {
+         { status: 403 },
+       );
+     }
+-    if (code === 404 || primary || gated) {
++    if (code === 404 || gated) {
+       return NextResponse.json(
+         {
+           error:
+@@ -310,7 +401,7 @@ export async function POST(request: Request) {
+   }
+ }
+ 
+-function buildResponse(result: DownloadResult, url: string) {
++function buildBody(result: DownloadResult, url: string): { status: number; body: Record<string, unknown> } {
+   const media: MediaItem[] = (Array.isArray(result?.media) ? result.media : []).filter((item) =>
+     instagramMediaUrl(item?.url),
+   );
+@@ -326,32 +417,29 @@ function buildResponse(result: DownloadResult, url: string) {
+   const chosen = video || (!videoOnly ? media.find((item) => item?.type === 'image' && item?.url) : undefined);
+ 
+   if (!chosen?.url) {
+-    return NextResponse.json(
+-      { error: 'No downloadable video was found for this post.' },
+-      { status: 404 },
+-    );
++    return { status: 404, body: { error: 'No downloadable video was found for this post.' } };
+   }
+ 
+   const safeUrl = instagramMediaUrl(chosen.url);
+   if (!safeUrl) {
+-    return NextResponse.json(
+-      { error: 'No downloadable video was found for this post.' },
+-      { status: 404 },
+-    );
++    return { status: 404, body: { error: 'No downloadable video was found for this post.' } };
+   }
+ 
+   const type = chosen.type || (video ? 'video' : 'image');
+   const thumbnail = instagramMediaUrl(chosen.thumbnail) || (type === 'image' ? safeUrl : '') || '';
+   const extension = type === 'image' ? 'jpg' : 'mp4';
+ 
+-  return NextResponse.json({
+-    success: true,
+-    mediaUrl: safeUrl,
+-    downloadUrl: `/api/proxy?url=${encodeURIComponent(safeUrl)}&kind=${type}&filename=luna-instagram.${extension}`,
+-    mediaType: type,
+-    extension,
+-    thumbnail,
+-    caption: typeof result?.caption === 'string' ? result.caption : '',
+-    username: typeof result?.username === 'string' ? result.username : '',
+-  });
++  return {
++    status: 200,
++    body: {
++      success: true,
++      mediaUrl: safeUrl,
++      downloadUrl: `/api/proxy?url=${encodeURIComponent(safeUrl)}&kind=${type}&filename=luna-instagram.${extension}`,
++      mediaType: type,
++      extension,
++      thumbnail,
++      caption: typeof result?.caption === 'string' ? result.caption : '',
++      username: typeof result?.username === 'string' ? result.username : '',
++    },
++  };
+ }
