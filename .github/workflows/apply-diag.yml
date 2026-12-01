@@ -1,0 +1,27 @@
+name: apply-diag
+on:
+  push:
+    branches: [diag/ig-timing]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: ${{ !contains(github.event.head_commit.message, '[applied]') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: diag/ig-timing
+      - name: Apply diag
+        run: |
+          set -euo pipefail
+          git config user.name "LUNA bot"
+          git config user.email "bot@users.noreply.github.com"
+          printf '\n' >> p-diag.diff
+          git apply --verbose p-diag.diff
+          got=$(git hash-object app/api/download/route.ts)
+          [ "$got" = "3e41a9fb7340879984616aaad2cf057323f6923c" ] || { echo "MISMATCH $got"; exit 1; }
+          rm -f p-diag.diff .github/workflows/apply-diag.yml
+          git add -A
+          git commit -m "chore: add temporary Instagram timing marker [applied]"
+          git push origin HEAD:diag/ig-timing
