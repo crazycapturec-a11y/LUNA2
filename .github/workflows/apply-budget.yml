@@ -1,0 +1,27 @@
+name: apply-budget
+on:
+  push:
+    branches: [perf/ig-budget]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: ${{ !contains(github.event.head_commit.message, '[applied]') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: perf/ig-budget
+      - name: Apply budget changes
+        run: |
+          set -euo pipefail
+          git config user.name "LUNA bot"
+          git config user.email "bot@users.noreply.github.com"
+          printf '\n' >> p-budget.diff
+          git apply --verbose p-budget.diff
+          got=$(git hash-object app/api/download/route.ts)
+          [ "$got" = "92ad7c701f6dbc4ec20e6667df7f843a1f2b5a92" ] || { echo "MISMATCH $got"; exit 1; }
+          rm -f p-budget.diff .github/workflows/apply-budget.yml
+          git add -A
+          git commit -m "perf: cap Instagram lookup time [applied]"
+          git push origin HEAD:perf/ig-budget
