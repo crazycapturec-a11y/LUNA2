@@ -351,9 +351,13 @@ export async function POST(request: Request) {
       }
     }
 
-    // 4. Third-party fallback, cookie-free lookups only.
+    // 4. Third-party fallback, cookie-free lookups only. Capped like the direct
+    // lookup: it must never be able to restart the wait on its own.
     if (!hasSession && !outOfTime()) {
-      const fallback = await fetchSnapInsta(cleanUrl);
+      const fallback = await Promise.race([
+        fetchSnapInsta(cleanUrl).catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+      ]);
       if (fallback) {
         const success = asSuccess({ code: 200, media: [fallback] });
         if (success) {
@@ -399,7 +403,8 @@ export async function POST(request: Request) {
     if (code === 404 || gated) {
       return NextResponse.json(
         {
-          error: `Instagram did not provide a downloadable file. The post may be unavailable, the server session may have expired, or Instagram may be blocking the request. [diag ${Date.now() - startedAt}ms]`,
+          error:
+            'Instagram did not provide a downloadable file. The post may be unavailable, the server session may have expired, or Instagram may be blocking the request.',
         },
         { status: 502 },
       );
