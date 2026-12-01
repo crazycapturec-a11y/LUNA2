@@ -1,0 +1,27 @@
+name: apply-cap
+on:
+  push:
+    branches: [perf/ig-extractor-cap]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: ${{ !contains(github.event.head_commit.message, '[applied]') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: perf/ig-extractor-cap
+      - name: Apply extractor cap
+        run: |
+          set -euo pipefail
+          git config user.name "LUNA bot"
+          git config user.email "bot@users.noreply.github.com"
+          printf '\n' >> p-cap.diff
+          git apply --verbose p-cap.diff
+          got=$(git hash-object app/api/download/route.ts)
+          [ "$got" = "57cfd0d173a3935726c84dede9500d6dbfe5816d" ] || { echo "MISMATCH $got"; exit 1; }
+          rm -f p-cap.diff .github/workflows/apply-cap.yml
+          git add -A
+          git commit -m "perf: cap the Instagram extractor so it cannot outlive the response [applied]"
+          git push origin HEAD:perf/ig-extractor-cap

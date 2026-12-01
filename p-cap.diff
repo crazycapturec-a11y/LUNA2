@@ -1,0 +1,22 @@
+diff --git a/app/api/download/route.ts b/app/api/download/route.ts
+index e895c13..57cfd0d 100644
+--- a/app/api/download/route.ts
++++ b/app/api/download/route.ts
+@@ -222,7 +222,7 @@ export async function POST(request: Request) {
+ 
+     const extractorTask = withInstagramDeadline(
+       (async () => {
+-        const ig = new ultraigdl({ cache: false, retries: 1, timeoutMs: 8000, ...auth });
++        const ig = new ultraigdl({ cache: false, retries: 0, timeoutMs: 4000, ...auth });
+         let extracted: DownloadResult = await ig.download(cleanUrl);
+         if (extracted?.code === 503 && extracted.retryAfterMs) {
+           await new Promise((r) => setTimeout(r, Math.min(extracted.retryAfterMs!, 2500)));
+@@ -230,7 +230,7 @@ export async function POST(request: Request) {
+         }
+         return extracted;
+       })(),
+-      9000,
++      4500,
+     )
+       .then((result) => {
+         extractorState.result = result;
