@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The companion Expo app has its own TypeScript configuration and checks.
+    "mobile/**",
   ]),
 ]);
 
