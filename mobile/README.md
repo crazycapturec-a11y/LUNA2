@@ -61,17 +61,15 @@ In the GitHub repository, open **Settings → Secrets and variables → Actions*
 - `ANDROID_KEYSTORE_PASSWORD` — the keystore password.
 - `ANDROID_KEY_ALIAS` — the alias used when creating the key (the command above uses `luna-release`).
 - `ANDROID_KEY_PASSWORD` — the key password (it may be the same as the keystore password).
+- `VERCEL_TOKEN` — a Vercel access token with permission to deploy this project.
+- `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` — the IDs for the Vercel team/account and the LUNA website project. To obtain them, run `npx vercel@latest link` at the repository root and copy the `orgId` and `projectId` values from the generated `.vercel/project.json`; do not commit that file.
 
 Add the repository **variable** `EXPO_PUBLIC_API_BASE_URL` with the public HTTPS origin serving the LUNA website/API, for example `https://your-domain.example` (origin only, no path). This public value is embedded in the APK; it is not a secret.
 
-### 3. Run the release build
+### 3. Run the release build and Vercel deployment
 
-In GitHub, open **Actions → Android release APK → Run workflow**. The workflow installs dependencies, generates the Android project, signs the APK using the configured key, verifies its signature, and uploads a `luna-android-apk-*` artifact containing `luna.apk` and its SHA-256 checksum. The artifact is retained for 30 days. The signing key is only decoded into the temporary Actions runner directory and is not uploaded.
+After these settings are in place and the workflow is on `main`, open **Actions → Android release APK → Run workflow** and select `main`. The workflow installs dependencies, generates the Android project, signs the APK using the configured key, verifies its signature, and uploads a `luna-android-apk-*` artifact containing `luna.apk` and its SHA-256 checksum. The artifact is retained for 30 days. A separate job then downloads that artifact, places the APK at `public/downloads/luna.apk`, builds the Next.js production site with `NEXT_PUBLIC_ANDROID_APK_URL=/downloads/luna.apk`, and deploys the prebuilt site to the linked Vercel production project. Make sure the Vercel project has its production environment variables configured; `vercel pull` uses them for the build. The signing key is only decoded into the temporary Actions runner directory and is not uploaded.
 
-Increase `android.versionCode` in `app.json` before each subsequent public update so Android can install it over the previous version. Keep the same keystore for every update.
-
-## Host the APK at the website
-
-Download the workflow artifact and make its `luna.apk` available at `public/downloads/luna.apk` as part of the website deployment. Set `NEXT_PUBLIC_ANDROID_APK_URL=/downloads/luna.apk` in the website host's build environment, then rebuild and redeploy the Next.js website. This `NEXT_PUBLIC_` value is inlined at build time. The Android link remains hidden until the URL is configured. The APK is not committed to Git; an automated same-site deployment still needs to be connected to the website's hosting provider.
+Increase `android.versionCode` in `app.json` before each subsequent public update so Android can install it over the previous version. Keep the same keystore for every update. The APK is deployed to the website but is not committed to Git. If the Vercel project also auto-deploys directly from Git, that deployment will not include the CI-generated APK; run this workflow after any separate Git-triggered production deploy, or configure Vercel so this workflow is the final production deployment.
 
 Android may ask users to allow installation from their browser before they can install the downloaded APK.

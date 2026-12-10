@@ -12,6 +12,7 @@ concurrency:
 
 jobs:
   build-release-apk:
+    if: github.ref == 'refs/heads/main'
     name: Build signed Android APK
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -150,4 +151,77 @@ jobs:
           path: artifacts/luna.apk*
           if-no-files-found: error
           compression-level: 0
+          overwrite: true
           retention-days: 30
+
+  deploy-to-vercel:
+    if: github.ref == 'refs/heads/main'
+    name: Publish APK and website to Vercel
+    needs: build-release-apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Download signed APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: luna-android-apk-${{ github.run_number }}
+          path: release-artifact
+
+      - name: Add APK to the website public directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s release-artifact/luna.apk
+          (cd release-artifact && sha256sum --check luna.apk.sha256)
+          mkdir -p public/downloads
+          cp release-artifact/luna.apk public/downloads/luna.apk
+          test -s public/downloads/luna.apk
+          rm -rf release-artifact
+
+      - name: Build and deploy production site to Vercel
+        shell: bash
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          NEXT_PUBLIC_ANDROID_APK_URL: /downloads/luna.apk
+          VERCEL_TELEMETRY_DISABLED: '1'
+        run: |
+          set -euo pipefail
+
+          for name in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Required GitHub Actions secret is missing: ${name}"
+              exit 1
+            fi
+          done
+
+          mkdir -p .vercel
+          node <<'NODE'
+          const fs = require('node:fs');
+          const orgId = process.env.VERCEL_ORG_ID;
+          const projectId = process.env.VERCEL_PROJECT_ID;
+          fs.writeFileSync(
+            '.vercel/project.json',
+            `${JSON.stringify({ orgId, projectId })}\n`,
+            { mode: 0o600 },
+          );
+          NODE
+
+          npx --yes vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN"
+          npx --yes vercel@latest build --prod --yes --token="$VERCEL_TOKEN"
+          npx --yes vercel@latest deploy --prebuilt --prod --yes --token="$VERCEL_TOKEN"
+
+      - name: Remove Vercel project and environment files
+        if: always()
+        shell: bash
+        run: rm -rf .vercel
