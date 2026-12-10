@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "LUNA",
+    "slug": "luna-media-saver",
+    "scheme": "luna",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "android": {
+      "package": "com.luna.mediasaver",
+      "versionCode": 1,
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#07101f"
+      }
+    },
+    "web": {
+      "bundler": "metro"
+    }
+  }
+}
