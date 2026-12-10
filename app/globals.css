@@ -92,6 +92,10 @@ header::after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:1px
 .nav-links{display:flex;align-items:center;gap:8px}
 .nav-links>a{padding:10px 14px;border-radius:999px;color:var(--muted);font-weight:500;font-size:.95rem;transition:.2s}
 .nav-links>a:hover{color:var(--text);background:rgba(150,195,255,.10);box-shadow:inset 0 1px 0 rgba(255,255,255,.10)}
+.nav-links>a.android-install-link{padding:8px 13px;color:#fff;font-weight:800;font-size:.82rem;background:linear-gradient(120deg,#2E7BFF,#4E9BFF 58%,#FF4D62 155%);border:1px solid rgba(185,215,255,.34);box-shadow:0 6px 20px rgba(61,139,255,.22)}
+.nav-links>a.android-install-link:hover{color:#fff;filter:brightness(1.1);transform:translateY(-1px)}
+.android-install-cta{background:linear-gradient(120deg,#102b49,#1d5c9e 58%,#c83f57 155%)}
+.apk-install-note{margin:14px 0 0;color:var(--faint);font-size:.86rem}
 @media(max-width:680px){.nav-links>a.hide-sm{display:none}.logo small{display:none}}
 
 .hero{padding:70px 0 24px;text-align:center;position:relative}

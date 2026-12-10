@@ -85,6 +85,8 @@ export default function Home() {
 
   const WHATSAPP_NUM = "94742108549";
   const t = I18N[lang];
+  // Optional public APK URL. The download action stays hidden until a real APK is hosted.
+  const androidApkUrl = (process.env.NEXT_PUBLIC_ANDROID_APK_URL || '').trim();
 
   useEffect(() => {
     const sky = document.getElementById('sky');
@@ -462,6 +464,7 @@ export default function Home() {
             <a href="#how">{t.navHow}</a>
             <a href="#supported" className="hide-sm">Supported</a>
             <a href="#faq" className="hide-sm">{t.navFaq}</a>
+            {androidApkUrl && <a className="hide-sm android-install-link" href={androidApkUrl} download={androidApkUrl.startsWith('/') ? 'luna.apk' : undefined}>Android app ↓</a>}
             
             <div className="lang" style={{ position: 'relative' }}>
               <button className="lang-btn" type="button" aria-expanded={isLangOpen} aria-label="Choose language" onClick={() => setIsLangOpen(!isLangOpen)}>
@@ -718,7 +721,7 @@ export default function Home() {
               { q: "Is it safe?", a: "Yes. LUNA never asks for your TikTok or Instagram password — any site that does is a red flag. We also don't store downloaded videos." },
               { q: "Where are my files saved?", a: "Your device's default download location. On Android that's usually Downloads or your gallery; on iPhone check the Files app → Downloads." },
               { q: "Can I download private videos?", a: "Availability depends on the source and server configuration. Only download media you have permission to save." },
-              { q: "Can I install LUNA like an app?", a: "You can add LUNA to your home screen using your browser’s Share or menu options." }
+              { q: "Can I install LUNA like an app?", a: androidApkUrl ? "On Android, use the Download Android APK button, open the downloaded file, and allow your browser to install apps if prompted. You can also add the website to your home screen." : "You can add LUNA to your home screen using your browser’s Share or menu options. An Android APK download will appear here once it is hosted." }
             ].map((item, i) => (
               <div key={i} className={`faq-item ${openFaq === i ? 'open' : ''}`}>
                 <button className="faq-q" onClick={() => setOpenFaq(openFaq === i ? null : i)}>
@@ -736,7 +739,9 @@ export default function Home() {
             <p>Your next favourite video is one paste away. Free, in HD, no sign-up.</p>
             <div className="cta-btns">
               <button className="btn btn-top" onClick={() => window.scrollTo({top:0, behavior:'smooth'})}>↑&nbsp; Paste a link</button>
+              {androidApkUrl && <a className="btn btn-top android-install-cta" href={androidApkUrl} download={androidApkUrl.startsWith('/') ? 'luna.apk' : undefined}>Download Android APK ↓</a>}
             </div>
+            {androidApkUrl && <p className="apk-install-note">After downloading, open the APK and allow your browser to install apps if Android asks.</p>}
           </div>
         </section>
       </main>
