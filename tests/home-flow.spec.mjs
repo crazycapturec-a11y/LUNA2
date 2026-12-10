@@ -62,3 +62,40 @@ test('rejects deceptive links without making a lookup', async (t) => {
   assert.ok(screen.getByRole('alert').textContent.includes('TikTok or Instagram'));
   assert.equal(fetchMock.mock.callCount(), 0);
 });
+
+test('shows an animated success toast when a video finishes downloading', async (t) => {
+  localStorage.clear();
+  t.after(cleanup);
+
+  const originalSetTimeout = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (callback, delay, ...args) => {
+    const timer = originalSetTimeout(callback, delay, ...args);
+    if (delay >= 60_000) timer.unref?.();
+    return timer;
+  });
+  t.mock.method(URL, 'createObjectURL', () => 'blob:mock-download');
+  t.mock.method(URL, 'revokeObjectURL', () => {});
+  const clickMock = t.mock.method(dom.window.HTMLAnchorElement.prototype, 'click', () => {});
+  let fetchCount = 0;
+  const fetchMock = t.mock.method(globalThis, 'fetch', async (input) => {
+    fetchCount += 1;
+    if (fetchCount === 1) {
+      return Response.json({ title: 'Toast video', author: 'creator', downloadUrls: { hd: '/api/proxy?url=video', sd: null, mp3: null } });
+    }
+    assert.equal(input, '/api/proxy?url=video');
+    return new Response(new Uint8Array([1, 2, 3]), {
+      headers: { 'content-type': 'video/mp4', 'content-length': '3' },
+    });
+  });
+
+  render(React.createElement(Home));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Video link or share text' }), { target: { value: 'https://www.tiktok.com/@creator/video/1234567890' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Download', exact: true }));
+  await screen.findByRole('heading', { name: 'Toast video' });
+  fireEvent.click(screen.getByRole('button', { name: /Download HD/ }));
+
+  const successToast = await screen.findByText('HD download ready ✓ — check your Downloads.');
+  assert.ok(successToast.closest('.toast-success'));
+  assert.equal(fetchMock.mock.callCount(), 2);
+  assert.equal(clickMock.mock.callCount(), 1);
+});

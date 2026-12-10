@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -123,6 +124,32 @@ export default function App() {
   const [infoPage, setInfoPage] = useState<InfoPage | null>(null);
   const [downloading, setDownloading] = useState<DownloadKind | null>(null);
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
+  const [downloadToast, setDownloadToast] = useState('');
+  const downloadToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const downloadToastAnimation = useRef(new Animated.Value(0)).current;
+
+  const showDownloadToast = (message: string) => {
+    setDownloadToast(message);
+    if (downloadToastTimer.current) clearTimeout(downloadToastTimer.current);
+    downloadToastTimer.current = setTimeout(() => setDownloadToast(''), 3600);
+  };
+
+  useEffect(() => () => {
+    if (downloadToastTimer.current) clearTimeout(downloadToastTimer.current);
+  }, []);
+
+  useEffect(() => {
+    if (!downloadToast) return;
+    downloadToastAnimation.setValue(0);
+    const animation = Animated.spring(downloadToastAnimation, {
+      toValue: 1,
+      useNativeDriver: true,
+      speed: 20,
+      bounciness: 8,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [downloadToast, downloadToastAnimation]);
 
   useEffect(() => {
     let active = true;
@@ -313,6 +340,7 @@ export default function App() {
       if (Platform.OS === 'web') {
         if (typeof window !== 'undefined') window.location.assign(option.url);
         setNotice('Your browser is starting the download.');
+        showDownloadToast('Download started — check your browser downloads.');
         return;
       }
 
@@ -341,8 +369,10 @@ export default function App() {
           dialogTitle: `Save ${option.label}`,
         });
         setNotice('Choose Save or another destination from the Android share sheet.');
+        showDownloadToast(`${option.format} download ready ✓`);
       } else {
         setNotice(`File downloaded to app storage: ${downloaded.uri}`);
+        showDownloadToast(`${option.format} downloaded ✓`);
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Download failed. Please try again.');
@@ -566,6 +596,27 @@ export default function App() {
         </ScrollView>
       </KeyboardAvoidingView>
 
+      {downloadToast ? (
+        <Animated.View
+          pointerEvents="none"
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          style={[
+            styles.downloadToast,
+            {
+              opacity: downloadToastAnimation,
+              transform: [
+                { translateY: downloadToastAnimation.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) },
+                { scale: downloadToastAnimation.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) },
+              ],
+            },
+          ]}
+        >
+          <View style={styles.downloadToastIcon}><Text style={styles.downloadToastIconText}>✓</Text></View>
+          <Text style={styles.downloadToastText}>{downloadToast}</Text>
+        </Animated.View>
+      ) : null}
+
       <Modal animationType="slide" onRequestClose={() => setSettingsOpen(false)} transparent visible={settingsOpen}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
@@ -679,6 +730,10 @@ const styles = StyleSheet.create({
   stepText: { color: COLORS.faint, fontSize: 10, fontWeight: '600' },
   errorMessage: { color: COLORS.danger, backgroundColor: '#29121b', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 12, lineHeight: 18, marginTop: 14 },
   noticeMessage: { color: '#a4e7c8', backgroundColor: '#0c241c', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 12, lineHeight: 18, marginTop: 14 },
+  downloadToast: { position: 'absolute', left: 16, right: 16, bottom: 24, maxWidth: 560, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 18, borderWidth: 1, borderColor: 'rgba(86,214,162,0.48)', backgroundColor: '#0c241c', shadowColor: COLORS.green, shadowOpacity: 0.22, shadowRadius: 16, shadowOffset: { width: 0, height: 7 }, elevation: 12, zIndex: 30 },
+  downloadToastIcon: { width: 25, height: 25, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: '#174b38' },
+  downloadToastIconText: { color: COLORS.green, fontSize: 15, fontWeight: '900' },
+  downloadToastText: { flexShrink: 1, color: COLORS.text, fontSize: 13, lineHeight: 18, fontWeight: '700' },
   resultCard: { marginTop: 17, overflow: 'hidden', borderRadius: 18, borderWidth: 1, borderColor: '#294364', backgroundColor: '#0a1321' },
   thumbnail: { width: '100%', height: 196, backgroundColor: '#111d2e' },
   thumbnailPlaceholder: { alignItems: 'center', justifyContent: 'center' },
