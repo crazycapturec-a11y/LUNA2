@@ -77,6 +77,7 @@ export default function Home() {
   const [showContact, setShowContact] = useState(false);
   
   const [toast, setToast] = useState<string | null>(null);
+  const [toastVariant, setToastVariant] = useState<'info' | 'success'>('info');
   const [progress, setProgress] = useState<{show: boolean, label: string, pct: number | null}>({ show: false, label: '', pct: 0 });
   // progress.show also stays true for a moment after a download finishes so the
   // confirmation stays readable; gating the buttons on it left them dead for ~3 s.
@@ -114,7 +115,8 @@ export default function Home() {
   // One timer for every toast: a new toast must not be hidden early by the
   // previous one's pending timeout.
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const showToast = (msg: string) => {
+  const showToast = (msg: string, variant: 'info' | 'success' = 'info') => {
+    setToastVariant(variant);
     setToast(msg);
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), 3400);
@@ -326,14 +328,14 @@ export default function Home() {
       if (total > 250 * 1024 * 1024) {
         window.location.href = downloadUrl;
         setProgress({ show: true, label: 'Handed to your browser — saving…', pct: 100 });
-        showToast(`${label} download started ✓`);
+        showToast(`${label} download started — your browser is saving it.`);
         return;
       }
 
       if (!resp.body || !resp.body.getReader) {
         // Ancient browser: let the attachment header do the work.
         window.location.href = downloadUrl;
-        showToast(`${label} download started ✓`);
+        showToast(`${label} download started — check your browser downloads.`);
         return;
       }
 
@@ -361,8 +363,8 @@ export default function Home() {
 
       saveBlob(new Blob(chunks, { type: contentType || 'application/octet-stream' }), finalName);
 
-      setProgress({ show: true, label: 'Download started — check your Downloads folder.', pct: 100 });
-      showToast(`${label} download started ✓`);
+      setProgress({ show: true, label: 'Download ready — check your Downloads folder.', pct: 100 });
+      showToast(`${label} download ready ✓ — check your Downloads.`, 'success');
       return;
     } catch (err) {
       const aborted = err instanceof Error && err.name === 'AbortError';
@@ -407,8 +409,8 @@ export default function Home() {
                   const cType = label === 'MP3' ? 'audio/mpeg' : corsResp.headers.get('content-type') || 'video/mp4';
                   const cName = filename.includes('.') ? filename : `${filename}.${label === 'MP3' ? 'mp3' : 'mp4'}`;
                   saveBlob(new Blob(cChunks, { type: cType }), cName);
-                  setProgress({ show: true, label: 'Download started — check your Downloads folder.', pct: 100 });
-                  showToast(`${label} download started ✓`);
+                  setProgress({ show: true, label: 'Download ready — check your Downloads folder.', pct: 100 });
+                  showToast(`${label} download ready ✓ — check your Downloads.`, 'success');
                   setTimeout(() => setProgress({ show: false, label: '', pct: 0 }), 3200);
                   return;
                 }
@@ -767,7 +769,12 @@ export default function Home() {
         </div>
       </footer>
 
-      {toast && <div className="toast show" role="status">{toast}</div>}
+      {toast && (
+        <div key={toast} className={`toast show toast-${toastVariant}`} role="status" aria-live="polite">
+          <span className="toast-icon" aria-hidden="true">{toastVariant === 'success' ? '✓' : 'i'}</span>
+          <span>{toast}</span>
+        </div>
+      )}
 
       {showPrivacy && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(4,5,12,.72)', backdropFilter: 'blur(6px)', zIndex: 100, display: 'grid', placeItems: 'center' }}>
