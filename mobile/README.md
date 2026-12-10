@@ -1,8 +1,8 @@
 # LUNA Android app
 
-This Expo project is the Android companion to the existing Next.js LUNA website. It keeps the same TikTok/Instagram link lookup and media-download flow while using a compact, touch-first app interface. The existing Next.js website and its API routes remain in the repository.
+This Expo project is the Android companion to the existing Next.js LUNA website. It keeps the same TikTok/Instagram link lookup and media-download flow while using a compact, touch-first app interface. The existing website and API routes remain in the repository.
 
-## Run it
+## Run it for development
 
 ```sh
 cd mobile
@@ -24,8 +24,20 @@ The app calls the existing endpoints:
 - `POST /api/download`
 - `GET /api/proxy?...` for media files
 
-Downloads are staged in the app cache, then opened in Android's share sheet so the user can choose a save destination. The backend URL is configuration, not a secret. Instagram session credentials, if used by the website, stay server-side and are never placed in the mobile app.
+Downloads are staged in app cache, then opened in Android's share sheet so the user can choose a save destination. Instagram session credentials, if used by the website, stay server-side and are never placed in the mobile app.
 
-## Android build
+## Build a properly signed APK
 
-For a local native build, install Android Studio/Android SDK, then use `npx expo run:android`. For a cloud Android build, configure an Expo/EAS project and use its Android build workflow. Set the production API origin before building the APK/AAB.
+The project includes an EAS profile that produces an installable Android APK (`mobile/eas.json`). From this directory, log in to Expo, link the project once, and build:
+
+```sh
+npx eas-cli@latest login
+npx eas-cli@latest init
+npx eas-cli@latest build --platform android --profile production
+```
+
+Set `EXPO_PUBLIC_API_BASE_URL` to the public HTTPS website/API origin before building. EAS can create and securely manage the Android signing keystore; keep the keystore in EAS credentials and do not commit it or send its password in chat. The APK can then be downloaded from the completed EAS build.
+
+## Make the APK downloadable from the website
+
+After the EAS build finishes, place its APK at `../public/downloads/luna.apk`, set `NEXT_PUBLIC_ANDROID_APK_URL=/downloads/luna.apk` in the website's production environment, and redeploy the Next.js website. The website's Android download button stays hidden until this URL is configured. Android may ask users to allow installation from their browser before installing a downloaded APK.
