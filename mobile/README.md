@@ -26,18 +26,52 @@ The app calls the existing endpoints:
 
 Downloads are staged in app cache, then opened in Android's share sheet so the user can choose a save destination. Instagram session credentials, if used by the website, stay server-side and are never placed in the mobile app.
 
-## Build a properly signed APK
+## Build a properly signed APK with GitHub Actions
 
-The project includes an EAS profile that produces an installable Android APK (`mobile/eas.json`). From this directory, log in to Expo, link the project once, and build:
+The repository workflow [`.github/workflows/android-release-apk.yml`](../.github/workflows/android-release-apk.yml) builds an installable release APK and verifies its signature. It uses the same stable Android signing key on every run; a missing signing configuration makes the release build fail rather than fall back to Android's debug key.
+
+### 1. Create and back up the signing key
+
+On a trusted computer with Java `keytool`, create the keystore locally. `keytool` prompts for passwords; do not put passwords in the command line:
 
 ```sh
-npx eas-cli@latest login
-npx eas-cli@latest init
-npx eas-cli@latest build --platform android --profile production
+keytool -genkeypair -v -keystore luna-release.jks -alias luna-release -keyalg RSA -keysize 2048 -validity 10000
 ```
 
-Set `EXPO_PUBLIC_API_BASE_URL` to the public HTTPS website/API origin before building. EAS can create and securely manage the Android signing keystore; keep the keystore in EAS credentials and do not commit it or send its password in chat. The APK can then be downloaded from the completed EAS build.
+Keep the keystore and passwords private and make a secure offline backup. Losing this key means Android will not accept future APKs as updates to an installation signed with it. Do not add the file to Git or share it in chat.
 
-## Make the APK downloadable from the website
+Encode the keystore as one base64 string (do not include the keystore password in this output):
 
-After the EAS build finishes, place its APK at `../public/downloads/luna.apk`, set `NEXT_PUBLIC_ANDROID_APK_URL=/downloads/luna.apk` in the website's production environment, and redeploy the Next.js website. The website's Android download button stays hidden until this URL is configured. Android may ask users to allow installation from their browser before installing a downloaded APK.
+```sh
+# Linux
+base64 -w 0 luna-release.jks
+
+# macOS
+base64 < luna-release.jks | tr -d '\n'
+
+# Windows PowerShell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes('luna-release.jks'))
+```
+
+### 2. Add GitHub Actions settings
+
+In the GitHub repository, open **Settings → Secrets and variables → Actions** and add these repository secrets:
+
+- `ANDROID_KEYSTORE_BASE64` — the base64 output above.
+- `ANDROID_KEYSTORE_PASSWORD` — the keystore password.
+- `ANDROID_KEY_ALIAS` — the alias used when creating the key (the command above uses `luna-release`).
+- `ANDROID_KEY_PASSWORD` — the key password (it may be the same as the keystore password).
+
+Add the repository **variable** `EXPO_PUBLIC_API_BASE_URL` with the public HTTPS origin serving the LUNA website/API, for example `https://your-domain.example` (origin only, no path). This public value is embedded in the APK; it is not a secret.
+
+### 3. Run the release build
+
+In GitHub, open **Actions → Android release APK → Run workflow**. The workflow installs dependencies, generates the Android project, signs the APK using the configured key, verifies its signature, and uploads a `luna-android-apk-*` artifact containing `luna.apk` and its SHA-256 checksum. The artifact is retained for 30 days. The signing key is only decoded into the temporary Actions runner directory and is not uploaded.
+
+Increase `android.versionCode` in `app.json` before each subsequent public update so Android can install it over the previous version. Keep the same keystore for every update.
+
+## Host the APK at the website
+
+Download the workflow artifact and make its `luna.apk` available at `public/downloads/luna.apk` as part of the website deployment. Set `NEXT_PUBLIC_ANDROID_APK_URL=/downloads/luna.apk` in the website host's build environment, then rebuild and redeploy the Next.js website. This `NEXT_PUBLIC_` value is inlined at build time. The Android link remains hidden until the URL is configured. The APK is not committed to Git; an automated same-site deployment still needs to be connected to the website's hosting provider.
+
+Android may ask users to allow installation from their browser before they can install the downloaded APK.

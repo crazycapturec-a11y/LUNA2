@@ -15,6 +15,7 @@ next-env.d.ts
 
 # production
 /build
+/public/downloads/luna.apk
 
 # misc
 .DS_Store

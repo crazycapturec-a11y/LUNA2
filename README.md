@@ -21,14 +21,12 @@ cp .env.example .env
 npm run start
 ```
 
-## Publish an Android APK from the website
+## Build and publish a signed Android APK
 
-The website only shows its **Download Android APK** link after a real APK URL is configured. To create a properly signed, installable APK:
+The repository includes a GitHub Actions workflow at [`.github/workflows/android-release-apk.yml`](.github/workflows/android-release-apk.yml). It builds a release APK signed with your own stable keystore, verifies the APK signature, and uploads `luna.apk` as a workflow artifact. It does not upload the keystore or commit the APK to Git.
 
-1. From `mobile/`, log in to Expo and initialize EAS once: `npx eas-cli@latest login` then `npx eas-cli@latest init`.
-2. Set `EXPO_PUBLIC_API_BASE_URL` to the public HTTPS origin serving the LUNA website/API.
-3. Run `npx eas-cli@latest build --platform android --profile production`. EAS will prompt to create or use a signing keystore; keep it managed by EAS and never commit or share the keystore/passwords.
-4. Download the generated APK and place it at `public/downloads/luna.apk` before deploying the website.
-5. Set `NEXT_PUBLIC_ANDROID_APK_URL=/downloads/luna.apk` in the website's production environment and redeploy. The site will then show the Android download link.
+Before running it, set up these GitHub **Actions secrets** in the repository settings: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`. Also create the repository **Actions variable** `EXPO_PUBLIC_API_BASE_URL` with the HTTPS origin that serves this site's API (origin only, no path). See [`mobile/README.md`](mobile/README.md) for keystore creation, base64 encoding, and exact run instructions. Never send or commit the keystore or its passwords.
 
-Android may ask the user to allow APK installation from their browser. Only download media you have permission to save. Keep any Instagram session credentials on the website server; never put them in the mobile app.
+After a successful workflow run, download its `luna-android-apk-*` artifact. To serve it on the same website, make the artifact's `luna.apk` available as `public/downloads/luna.apk` in the website deployment, then set `NEXT_PUBLIC_ANDROID_APK_URL=/downloads/luna.apk` in the website build environment and redeploy. The `NEXT_PUBLIC_` setting is read at build time. The website hides its Android download link until that URL is configured. The APK is intentionally not committed to the repository; the exact deployment step depends on the website host.
+
+Android may ask users to allow APK installation from their browser. Only download media you have permission to save. Keep any Instagram session credentials on the website server; never put them in the mobile app.
